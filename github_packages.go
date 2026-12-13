@@ -15,6 +15,11 @@ import (
 
 const githubPackagesMaxPages = 10
 
+// Truncation causes reported in pagination warnings.
+var githubPageCapCause = fmt.Sprintf("reached %d-page pagination cap", githubPackagesMaxPages)
+
+const githubRefusedLinkCause = `refused an unsafe or unparseable rel="next" link`
+
 type githubPackageSummary struct {
 	Name        string `json:"name"`
 	PackageType string `json:"package_type"`
@@ -50,7 +55,7 @@ func (p HTTPMetadataProvider) fetchGitHubPackagesCatalog(ctx context.Context, ta
 
 	firstURL := apiBase + "/" + ownerSegment + "/" + url.PathEscape(owner) + "/packages?per_page=100&package_type=" + url.QueryEscape(packageType)
 
-	packages, truncatedPackages, packageListPageCap, err := p.fetchGitHubPackageList(ctx, target, firstURL, pkgLimit)
+	packages, truncatedPackages, packageListCause, err := p.fetchGitHubPackageList(ctx, target, firstURL, pkgLimit)
 	if err != nil {
 		return MetadataDocument{}, err
 	}
@@ -70,12 +75,12 @@ func (p HTTPMetadataProvider) fetchGitHubPackagesCatalog(ctx context.Context, ta
 			Severity:    "warning",
 			Message:     fmt.Sprintf("github_packages catalog discovered %d+ packages; kept %d due to package_limit %d", truncatedPackages, pkgLimit, pkgLimit),
 		})
-	} else if packageListPageCap {
+	} else if packageListCause != "" {
 		bundle.Warnings = append(bundle.Warnings, catalogWarningEntry{
 			WarningKey:  "package-limit:" + owner,
 			WarningCode: "package_limit_truncated",
 			Severity:    "warning",
-			Message:     fmt.Sprintf("github_packages catalog for %s reached %d-page pagination cap; kept %d packages, additional packages may exist", owner, githubPackagesMaxPages, len(packages)),
+			Message:     fmt.Sprintf("github_packages catalog for %s %s; kept %d packages, additional packages may exist", owner, packageListCause, len(packages)),
 		})
 	}
 
@@ -95,19 +100,19 @@ func (p HTTPMetadataProvider) fetchGitHubPackagesCatalog(ctx context.Context, ta
 		versURL := apiBase + "/" + ownerSegment + "/" + url.PathEscape(owner) +
 			"/packages/" + url.PathEscape(effType) + "/" + url.PathEscape(pkgName) +
 			fmt.Sprintf("/versions?per_page=%d", min(100, verLimit+1))
-		versions, versionsPageCap, secondaryWarn, err := p.fetchGitHubPackageVersions(ctx, target, pkgName, versURL, verLimit)
+		versions, versionsCause, secondaryWarn, err := p.fetchGitHubPackageVersions(ctx, target, pkgName, versURL, verLimit)
 		if err != nil {
 			return MetadataDocument{}, err
 		}
 		entry.Versions = versions
 		if secondaryWarn != nil {
 			bundle.Warnings = append(bundle.Warnings, *secondaryWarn)
-		} else if versionsPageCap && len(entry.Versions) <= verLimit {
+		} else if versionsCause != "" {
 			bundle.Warnings = append(bundle.Warnings, catalogWarningEntry{
 				WarningKey:  "version-limit:" + entry.Name,
 				WarningCode: "version_limit_truncated",
 				Severity:    "warning",
-				Message:     fmt.Sprintf("github_packages versions for %s reached %d-page pagination cap; kept %d versions, additional versions may exist", entry.Name, githubPackagesMaxPages, len(entry.Versions)),
+				Message:     fmt.Sprintf("github_packages versions for %s %s; kept %d versions, additional versions may exist", entry.Name, versionsCause, len(entry.Versions)),
 			})
 		}
 		bundle.Packages = append(bundle.Packages, entry)
@@ -131,21 +136,22 @@ func (p HTTPMetadataProvider) fetchGitHubPackageVersions(
 	pkgName string,
 	nextURL string,
 	verLimit int,
-) ([]catalogVersionEntry, bool, *catalogWarningEntry, error) {
+) ([]catalogVersionEntry, string, *catalogWarningEntry, error) {
+	refused := false
 	versions := make([]catalogVersionEntry, 0, min(verLimit+1, 100))
 	for pageNum := 0; pageNum < githubPackagesMaxPages && nextURL != ""; pageNum++ {
 		verBody, _, headers, err := p.doRequest(ctx, target, http.MethodGet, nextURL, jsonMetadataAcceptHeader, "", nil)
 		if err != nil {
 			if shouldAbortSecondaryFetch(ctx, err) {
-				return nil, false, nil, err
+				return nil, "", nil, err
 			}
 			w := secondaryFetchWarning("github-versions:"+pkgName, "github packages versions", err)
-			return versions, false, &w, nil
+			return versions, "", &w, nil
 		}
 		var rawVersions []githubPackageVersion
 		if err := json.Unmarshal(verBody, &rawVersions); err != nil {
 			w := secondaryMalformedWarning("github-versions:"+pkgName, "github packages versions")
-			return versions, false, &w, nil
+			return versions, "", &w, nil
 		}
 		for _, rv := range rawVersions {
 			if strings.TrimSpace(rv.Name) == "" {
@@ -156,13 +162,16 @@ func (p HTTPMetadataProvider) fetchGitHubPackageVersions(
 				PublishedAt: firstNonBlank(rv.CreatedAt, rv.UpdatedAt),
 			})
 		}
-		nextURL = parseGitHubNextLink(headers.Get("Link"), nextURL)
+		nextURL, refused = parseGitHubNextLink(nextURL, headers.Get("Link"))
 		if len(versions) > verLimit {
 			break
 		}
 	}
-	truncatedByPageCap := nextURL != "" && len(versions) <= verLimit
-	return versions, truncatedByPageCap, nil, nil
+	// Above verLimit the bounding step emits its own truncation warning.
+	if len(versions) > verLimit {
+		return versions, "", nil, nil
+	}
+	return versions, githubTruncationCause(nextURL, refused), nil, nil
 }
 
 func (p HTTPMetadataProvider) fetchGitHubPackageList(
@@ -170,17 +179,18 @@ func (p HTTPMetadataProvider) fetchGitHubPackageList(
 	target FetchTarget,
 	nextURL string,
 	pkgLimit int,
-) ([]githubPackageSummary, int, bool, error) {
+) ([]githubPackageSummary, int, string, error) {
+	refused := false
 	collected := make([]githubPackageSummary, 0, min(pkgLimit, 100))
 	totalObserved := 0
 	for pageNum := 0; pageNum < githubPackagesMaxPages && nextURL != ""; pageNum++ {
 		body, _, headers, err := p.doRequest(ctx, target, http.MethodGet, nextURL, jsonMetadataAcceptHeader, "", nil)
 		if err != nil {
-			return nil, 0, false, err
+			return nil, 0, "", err
 		}
 		var page []githubPackageSummary
 		if err := json.Unmarshal(body, &page); err != nil {
-			return nil, 0, false, fmt.Errorf("parse github packages list: %w", err)
+			return nil, 0, "", fmt.Errorf("parse github packages list: %w", err)
 		}
 		for _, item := range page {
 			totalObserved++
@@ -188,7 +198,7 @@ func (p HTTPMetadataProvider) fetchGitHubPackageList(
 				collected = append(collected, item)
 			}
 		}
-		nextURL = parseGitHubNextLink(headers.Get("Link"), nextURL)
+		nextURL, refused = parseGitHubNextLink(nextURL, headers.Get("Link"))
 		if len(collected) >= pkgLimit {
 			if nextURL != "" {
 				totalObserved++
@@ -196,37 +206,54 @@ func (p HTTPMetadataProvider) fetchGitHubPackageList(
 			break
 		}
 	}
-	truncatedByPageCap := nextURL != "" && totalObserved <= pkgLimit
-	return collected, totalObserved, truncatedByPageCap, nil
+	// Above pkgLimit the caller reports the package_limit truncation instead.
+	if totalObserved > pkgLimit {
+		return collected, totalObserved, "", nil
+	}
+	return collected, totalObserved, githubTruncationCause(nextURL, refused), nil
 }
 
-func parseGitHubNextLink(linkHeader, currentURL string) string {
-	if strings.TrimSpace(linkHeader) == "" {
+// githubTruncationCause explains why pagination stopped with data left
+// unread, or returns "" when the listing was read to the end.
+func githubTruncationCause(nextURL string, refused bool) string {
+	switch {
+	case refused:
+		return githubRefusedLinkCause
+	case nextURL != "":
+		return githubPageCapCause
+	default:
 		return ""
 	}
-	currParsed, err := url.Parse(currentURL)
-	if err != nil {
-		return ""
-	}
+}
+
+// parseGitHubNextLink returns the rel="next" URL from a Link header when it is
+// on the same host as currentURL and keeps the scheme or upgrades http to
+// https. rejected reports that a rel="next" link exists but cannot be
+// followed, so the caller must treat its listing as truncated.
+func parseGitHubNextLink(currentURL, linkHeader string) (nextURL string, rejected bool) {
+	currParsed, currErr := url.Parse(currentURL)
 	for _, part := range strings.Split(linkHeader, ",") {
 		if !strings.Contains(part, `rel="next"`) {
 			continue
 		}
+		rejected = true
 		start := strings.IndexByte(part, '<')
 		end := strings.IndexByte(part, '>')
-		if start < 0 || end <= start+1 {
+		if currErr != nil || start < 0 || end <= start+1 {
 			continue
 		}
 		candidate := strings.TrimSpace(part[start+1 : end])
 		candParsed, err := url.Parse(candidate)
-		if err != nil || candParsed.Host == "" ||
-			!strings.EqualFold(candParsed.Host, currParsed.Host) ||
-			!strings.EqualFold(candParsed.Scheme, currParsed.Scheme) {
+		if err != nil || candParsed.Host == "" || !strings.EqualFold(candParsed.Host, currParsed.Host) {
 			continue
 		}
-		return candidate
+		upgrade := strings.EqualFold(currParsed.Scheme, "http") && strings.EqualFold(candParsed.Scheme, "https")
+		if !upgrade && !strings.EqualFold(candParsed.Scheme, currParsed.Scheme) {
+			continue
+		}
+		return candidate, false
 	}
-	return ""
+	return "", rejected
 }
 
 func githubPackagesType(eco Ecosystem) string {

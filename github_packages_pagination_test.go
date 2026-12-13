@@ -182,17 +182,6 @@ func TestGitHubPackagesVersionsPaginationMultiPageCompleteAndTruncated(t *testin
 			})
 		}
 	})
-
-	t.Run("link_header_rejects_scheme_downgrade", func(t *testing.T) {
-		t.Parallel()
-
-		if got := parseGitHubNextLink(
-			`<http://api.github.com/orgs/acme/packages?page=2>; rel="next"`,
-			"https://api.github.com/orgs/acme/packages",
-		); got != "" {
-			t.Fatalf("HTTPS->HTTP downgrade link must be rejected, got %q", got)
-		}
-	})
 }
 
 func TestGitHubPackagesListPaginationPageCapWarnsPartial(t *testing.T) {

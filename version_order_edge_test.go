@@ -409,9 +409,6 @@ func TestVersionOrderAndParsersNegativeInputs(t *testing.T) {
 	if split, suffix := splitPEPSuffix("1.0.0.post1"); split != "1.0.0" || suffix != "post1" {
 		t.Fatalf("splitPEPSuffix(.post1) = %q, %q", split, suffix)
 	}
-	if isDigitsOrDots("") || isDigitsOrDots("1.2.") || isDigitsOrDots("1.x") {
-		t.Fatal("isDigitsOrDots invalid cases must return false")
-	}
 	if classifyStageRank(nil) != 0 {
 		t.Fatal("classifyStageRank(nil) must return 0")
 	}

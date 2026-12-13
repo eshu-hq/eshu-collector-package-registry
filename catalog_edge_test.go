@@ -113,7 +113,7 @@ func TestArtifactoryAndGitHubCatalogEdgeCases(t *testing.T) {
 	if got := githubPackageNamespace(EcosystemMaven, "acme-org"); got != "acme-org" {
 		t.Fatalf("githubPackageNamespace(maven) = %q", got)
 	}
-	if got := parseGitHubNextLink(`<https://evil.invalid/page=2>; rel="next"`, "https://api.github.com/orgs/acme/packages"); got != "" {
+	if got, rejected := parseGitHubNextLink("https://api.github.com/orgs/acme/packages", `<https://evil.invalid/page=2>; rel="next"`); got != "" || !rejected {
 		t.Fatalf("cross-host next link must be rejected, got %q", got)
 	}
 
@@ -257,10 +257,10 @@ func TestArtifactoryGitHubCatalogAndFactValidationEdges(t *testing.T) {
 	}); err == nil {
 		t.Fatal("invalid github package list JSON must fail")
 	}
-	if got := parseGitHubNextLink(`<https://api.github.com/next>`, "https://api.github.com/orgs/x/packages"); got != "" {
+	if got, rejected := parseGitHubNextLink("https://api.github.com/orgs/x/packages", `<https://api.github.com/next>`); got != "" || rejected {
 		t.Fatalf("missing rel=next must return empty, got %q", got)
 	}
-	if got := parseGitHubNextLink(`malformed; rel="next"`, "https://api.github.com/orgs/x/packages"); got != "" {
+	if got, rejected := parseGitHubNextLink("https://api.github.com/orgs/x/packages", `malformed; rel="next"`); got != "" || !rejected {
 		t.Fatalf("missing angle brackets must return empty, got %q", got)
 	}
 	if got := githubPackageEcosystem("custom-unknown", EcosystemMaven); got != EcosystemMaven {

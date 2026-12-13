@@ -341,18 +341,6 @@ func isAllDigitsASCII(s string) bool {
 	return true
 }
 
-func isDigitsOrDots(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if (r < '0' || r > '9') && r != '.' {
-			return false
-		}
-	}
-	return !strings.HasSuffix(s, ".")
-}
-
 func tokenizePrerelease(pre string) []prereleaseToken {
 	parts := strings.FieldsFunc(pre, func(r rune) bool {
 		return r == '.' || r == '-' || r == '_'
