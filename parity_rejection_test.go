@@ -156,7 +156,7 @@ func TestExtractionParityHostileDocuments(t *testing.T) {
 		t.Fatal("Parse(empty document) error = nil, want error")
 	}
 
-	unregistered := parityContext(EcosystemCargo, "https://crates.io")
+	unregistered := parityContext(EcosystemComposer, "https://repo.packagist.org")
 	if _, err := registry.Parse(unregistered, []byte(`{}`)); err == nil {
 		t.Fatal("Parse(unregistered ecosystem) error = nil, want unsupported error")
 	} else if !strings.Contains(err.Error(), "not registered") {

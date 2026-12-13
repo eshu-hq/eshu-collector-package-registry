@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/factschema"
 	stableid "github.com/eshu-hq/eshu-sdk/factschema/identity"
+	packageregistryv1 "github.com/eshu-hq/eshu-sdk/factschema/packageregistry/v1"
 )
 
 // NewRepositoryHostingEnvelope builds the durable provider topology fact for a
@@ -43,16 +45,19 @@ func NewRepositoryHostingEnvelope(observation RepositoryHostingObservation, sour
 		"repository":      repository,
 		"repository_type": repositoryType,
 	})
-	payload := map[string]any{
-		"collector_instance_id": observation.CollectorInstanceID,
-		"provider":              provider,
-		"registry":              registry,
-		"repository":            repository,
-		"repository_type":       repositoryType,
-		"ecosystem":             string(observation.Ecosystem),
-		"upstream_id":           strings.TrimSpace(observation.UpstreamID),
-		"upstream_url":          sanitizeURL(observation.UpstreamURL),
-		"correlation_anchors":   correlationAnchors(repositoryID, strings.TrimSpace(observation.UpstreamID), sanitizeURL(observation.UpstreamURL)),
+	payload, err := factschema.EncodePackageRegistryRepositoryHosting(packageregistryv1.RepositoryHosting{
+		Provider:            provider,
+		Registry:            registry,
+		Repository:          repository,
+		RepositoryType:      optionalStringPtr(repositoryType),
+		Ecosystem:           optionalStringPtr(string(observation.Ecosystem)),
+		UpstreamID:          optionalStringPtr(observation.UpstreamID),
+		UpstreamURL:         optionalStringPtr(sanitizeURL(observation.UpstreamURL)),
+		CollectorInstanceID: stringPtr(observation.CollectorInstanceID),
+		CorrelationAnchors:  correlationAnchors(repositoryID, strings.TrimSpace(observation.UpstreamID), sanitizeURL(observation.UpstreamURL)),
+	})
+	if err != nil {
+		return sdk.Fact{}, fmt.Errorf("encode repository hosting payload: %w", err)
 	}
 
 	return newFact(factInput{

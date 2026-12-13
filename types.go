@@ -77,6 +77,8 @@ type PackageObservation struct {
 	FencingToken        int64
 	ObservedAt          time.Time
 	Visibility          Visibility
+	Licenses            []string
+	Maintainers         []string
 	SourceURI           string
 }
 
@@ -97,7 +99,13 @@ type PackageVersionObservation struct {
 	Retracted           bool
 	ArtifactURLs        []string
 	Checksums           map[string]string
+	Licenses            []string
+	AttestationsPresent *bool
 	SourceURI           string
+	// Pinned and IsLatestTag guide newest-first bounding while retaining tagged
+	// releases; they are ranking hints and not emitted in fact payloads.
+	Pinned      bool
+	IsLatestTag bool
 }
 
 // PackageDependencyObservation is one source-reported dependency declared by a

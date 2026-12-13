@@ -164,8 +164,8 @@ func boundVersions(
 	if err != nil {
 		return nil, nil, err
 	}
-	versionObservations := map[string]PackageVersionObservation{}
-	versionCounts := map[string]int{}
+	grouped := map[string][]PackageVersionObservation{}
+	packageOrder := make([]string, 0)
 	for _, observation := range parsed.Versions {
 		packageID, err := packageID(observation.Package)
 		if err != nil {
@@ -174,15 +174,26 @@ func boundVersions(
 		if !containsID(allowedPackages, packageID) {
 			continue
 		}
-		if _, ok := versionObservations[packageID]; !ok {
-			versionObservations[packageID] = observation
+		if _, seen := grouped[packageID]; !seen {
+			packageOrder = append(packageOrder, packageID)
 		}
-		versionCounts[packageID]++
-		if versionCounts[packageID] > target.VersionLimit {
-			continue
+		grouped[packageID] = append(grouped[packageID], observation)
+	}
+	versionObservations := map[string]PackageVersionObservation{}
+	versionCounts := map[string]int{}
+	for _, packageID := range packageOrder {
+		candidates := grouped[packageID]
+		versionCounts[packageID] = len(candidates)
+		selected, _ := rankVersionsForBounding(candidates, target.VersionLimit)
+		if len(selected) > 0 {
+			versionObservations[packageID] = selected[0]
+		} else if len(candidates) > 0 {
+			versionObservations[packageID] = candidates[0]
 		}
-		bounded.Versions = append(bounded.Versions, observation)
-		allowedVersions[versionKey(packageID, observation.Version)] = struct{}{}
+		for _, observation := range selected {
+			bounded.Versions = append(bounded.Versions, observation)
+			allowedVersions[versionKey(packageID, observation.Version)] = struct{}{}
+		}
 	}
 	warnings := versionLimitWarnings(target, allowedPackages, versionCounts, packageObservations, versionObservations)
 	return warnings, allowedVersions, nil
@@ -225,7 +236,7 @@ func versionLimitWarnings(
 			WarningKey:          "version-limit:" + packageID,
 			WarningCode:         "version_limit_truncated",
 			Severity:            "warning",
-			Message:             fmt.Sprintf("metadata emitted %d versions; kept first %d due to version_limit %d", count, target.VersionLimit, target.VersionLimit),
+			Message:             fmt.Sprintf("metadata emitted %d versions; kept newest %d due to version_limit %d", count, target.VersionLimit, target.VersionLimit),
 			Package:             &warningPackage,
 			ScopeID:             packageObservation.ScopeID,
 			GenerationID:        packageObservation.GenerationID,

@@ -1,7 +1,7 @@
 [
   {
     "producer_id": "dev.eshu.collector.package_registry",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "kind": "package_registry.package",
     "schema_versions": [
       "1.0.0"
@@ -12,7 +12,7 @@
   },
   {
     "producer_id": "dev.eshu.collector.package_registry",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "kind": "package_registry.package_version",
     "schema_versions": [
       "1.0.0"
@@ -23,7 +23,7 @@
   },
   {
     "producer_id": "dev.eshu.collector.package_registry",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "kind": "package_registry.package_dependency",
     "schema_versions": [
       "1.0.0"
@@ -34,7 +34,7 @@
   },
   {
     "producer_id": "dev.eshu.collector.package_registry",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "kind": "package_registry.package_artifact",
     "schema_versions": [
       "1.0.0"
@@ -45,7 +45,7 @@
   },
   {
     "producer_id": "dev.eshu.collector.package_registry",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "kind": "package_registry.source_hint",
     "schema_versions": [
       "1.0.0"
@@ -56,7 +56,7 @@
   },
   {
     "producer_id": "dev.eshu.collector.package_registry",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "kind": "package_registry.vulnerability_hint",
     "schema_versions": [
       "1.0.0"
@@ -67,7 +67,7 @@
   },
   {
     "producer_id": "dev.eshu.collector.package_registry",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "kind": "package_registry.registry_event",
     "schema_versions": [
       "1.0.0"
@@ -78,7 +78,7 @@
   },
   {
     "producer_id": "dev.eshu.collector.package_registry",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "kind": "package_registry.repository_hosting",
     "schema_versions": [
       "1.0.0"
@@ -89,7 +89,7 @@
   },
   {
     "producer_id": "dev.eshu.collector.package_registry",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "kind": "package_registry.warning",
     "schema_versions": [
       "1.0.0"

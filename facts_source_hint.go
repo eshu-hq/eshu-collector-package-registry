@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/factschema"
 	stableid "github.com/eshu-hq/eshu-sdk/factschema/identity"
+	packageregistryv1 "github.com/eshu-hq/eshu-sdk/factschema/packageregistry/v1"
 )
 
 // NewSourceHintEnvelope builds the durable source-hint fact for one package
@@ -51,18 +53,21 @@ func NewSourceHintEnvelope(observation SourceHintObservation, sourceSystem strin
 		"source_url":     stableURL,
 		"source_version": version,
 	})
-	payload := map[string]any{
-		"collector_instance_id": observation.CollectorInstanceID,
-		"ecosystem":             string(pkg.Ecosystem),
-		"registry":              pkg.Registry,
-		"package_id":            pkg.PackageID,
-		"version_id":            versionID,
-		"version":               version,
-		"hint_kind":             hintKind,
-		"raw_url":               rawURL,
-		"normalized_url":        normalizedURL,
-		"confidence_reason":     strings.TrimSpace(observation.ConfidenceReason),
-		"correlation_anchors":   correlationAnchors(pkg.PackageID, versionID, stableURL),
+	payload, err := factschema.EncodePackageRegistrySourceHint(packageregistryv1.SourceHint{
+		PackageID:           pkg.PackageID,
+		VersionID:           optionalStringPtr(versionID),
+		Version:             optionalStringPtr(version),
+		Ecosystem:           optionalStringPtr(string(pkg.Ecosystem)),
+		Registry:            optionalStringPtr(pkg.Registry),
+		HintKind:            hintKind,
+		RawURL:              optionalStringPtr(rawURL),
+		NormalizedURL:       optionalStringPtr(normalizedURL),
+		ConfidenceReason:    optionalStringPtr(observation.ConfidenceReason),
+		CollectorInstanceID: stringPtr(observation.CollectorInstanceID),
+		CorrelationAnchors:  correlationAnchors(pkg.PackageID, versionID, stableURL),
+	})
+	if err != nil {
+		return sdk.Fact{}, fmt.Errorf("encode source hint payload: %w", err)
 	}
 
 	return newFact(factInput{

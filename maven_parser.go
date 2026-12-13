@@ -4,17 +4,23 @@
 package collector
 
 import (
+	"bytes"
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"path"
 	"strings"
 )
 
-// ParseMavenPackageMetadata parses one Maven POM XML fixture into reported
-// package, version, dependency, artifact, and source-hint observations.
+// ParseMavenPackageMetadata parses one Maven POM XML fixture or live
+// multi-version Maven bundle into reported package, version, dependency,
+// artifact, and source-hint observations.
 func ParseMavenPackageMetadata(ctx MetadataParserContext, document []byte) (ParsedMetadata, error) {
 	if err := validateParserContext(ctx, EcosystemMaven, "maven package"); err != nil {
 		return ParsedMetadata{}, err
+	}
+	if trimmed := bytes.TrimSpace(document); len(trimmed) > 0 && trimmed[0] == '{' {
+		return parseMavenBundleMetadata(ctx, trimmed)
 	}
 	var project mavenProject
 	if err := xml.Unmarshal(document, &project); err != nil {
@@ -45,6 +51,87 @@ func ParseMavenPackageMetadata(ctx MetadataParserContext, document []byte) (Pars
 	}
 	parsed.Dependencies = mavenDependencies(ctx, identity, version, project.Dependencies)
 	parsed.SourceHints = mavenSourceHints(ctx, identity, version, project)
+	return parsed, nil
+}
+
+type mavenLiveBundle struct {
+	GroupID    string                `json:"group_id"`
+	ArtifactID string                `json:"artifact_id"`
+	Latest     string                `json:"latest"`
+	Release    string                `json:"release"`
+	Versions   []string              `json:"versions"`
+	POMs       []mavenPOMEntry       `json:"poms"`
+	Warnings   []catalogWarningEntry `json:"warnings,omitempty"`
+}
+
+type mavenPOMEntry struct {
+	Version string `json:"version"`
+	POMXML  string `json:"pom_xml"`
+}
+
+func parseMavenBundleMetadata(ctx MetadataParserContext, document []byte) (ParsedMetadata, error) {
+	var bundle mavenLiveBundle
+	if err := json.Unmarshal(document, &bundle); err != nil {
+		return ParsedMetadata{}, fmt.Errorf("parse maven live bundle: %w", err)
+	}
+	groupID := strings.TrimSpace(bundle.GroupID)
+	artifactID := strings.TrimSpace(bundle.ArtifactID)
+	if groupID == "" || artifactID == "" {
+		return ParsedMetadata{}, fmt.Errorf("maven package metadata requires groupId and artifactId")
+	}
+	identity := PackageIdentity{
+		Ecosystem: EcosystemMaven,
+		Registry:  ctx.Registry,
+		RawName:   artifactID,
+		Namespace: groupID,
+	}
+	parsed := ParsedMetadata{
+		Packages: []PackageObservation{packageObservation(ctx, identity)},
+		Warnings: bundleWarningsToObservations(ctx, &identity, bundle.Warnings),
+	}
+	pomByVersion := make(map[string]mavenProject, len(bundle.POMs))
+	for _, entry := range bundle.POMs {
+		ver := strings.TrimSpace(entry.Version)
+		if ver == "" {
+			continue
+		}
+		var project mavenProject
+		if err := xml.Unmarshal([]byte(entry.POMXML), &project); err != nil {
+			return ParsedMetadata{}, fmt.Errorf("parse maven pom xml for version %q: %w", ver, err)
+		}
+		pomByVersion[ver] = project
+	}
+
+	releaseVer := strings.TrimSpace(bundle.Release)
+	latestVer := strings.TrimSpace(bundle.Latest)
+	seen := map[string]bool{}
+	allVersions := append([]string{}, bundle.Versions...)
+	for _, entry := range bundle.POMs {
+		allVersions = append(allVersions, entry.Version)
+	}
+	for _, rawVer := range allVersions {
+		ver := strings.TrimSpace(rawVer)
+		if ver == "" || seen[ver] {
+			continue
+		}
+		seen[ver] = true
+		vo := versionObservation(ctx, identity, ver)
+		if (releaseVer != "" && ver == releaseVer) || (latestVer != "" && ver == latestVer) {
+			vo.Pinned = true
+		}
+		if ver == releaseVer || (releaseVer == "" && ver == latestVer) {
+			vo.IsLatestTag = true
+		}
+		if project, ok := pomByVersion[ver]; ok {
+			artifact := mavenArtifactObservation(ctx, identity, ver, project.Packaging)
+			vo.ArtifactURLs = appendUniqueString(vo.ArtifactURLs, artifact.ArtifactURL)
+			parsed.Artifacts = append(parsed.Artifacts, artifact)
+			parsed.Dependencies = append(parsed.Dependencies, mavenDependencies(ctx, identity, ver, project.Dependencies)...)
+			parsed.SourceHints = append(parsed.SourceHints, mavenSourceHints(ctx, identity, ver, project)...)
+		}
+		parsed.Versions = append(parsed.Versions, vo)
+	}
+	sortVersionObservationsDesc(parsed.Versions)
 	return parsed, nil
 }
 

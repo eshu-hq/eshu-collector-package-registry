@@ -6,9 +6,12 @@ package collector
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/factschema"
 	stableid "github.com/eshu-hq/eshu-sdk/factschema/identity"
+	packageregistryv1 "github.com/eshu-hq/eshu-sdk/factschema/packageregistry/v1"
 )
 
 // NewRegistryEventEnvelope builds the durable source-reported registry event
@@ -46,20 +49,27 @@ func NewRegistryEventEnvelope(observation RegistryEventObservation, sourceSystem
 		"package_id":   pkg.PackageID,
 		"version":      version,
 	})
-	payload := map[string]any{
-		"collector_instance_id": observation.CollectorInstanceID,
-		"ecosystem":             string(pkg.Ecosystem),
-		"registry":              pkg.Registry,
-		"package_id":            pkg.PackageID,
-		"version_id":            versionID,
-		"version":               version,
-		"event_key":             eventKey,
-		"event_type":            eventType,
-		"artifact_key":          artifactKey,
-		"actor":                 strings.TrimSpace(observation.Actor),
-		"message":               sanitizeText(observation.Message),
-		"occurred_at":           observation.OccurredAt,
-		"correlation_anchors":   correlationAnchors(pkg.PackageID, versionID, eventKey, artifactKey),
+	occurredAt := ""
+	if !observation.OccurredAt.IsZero() {
+		occurredAt = observation.OccurredAt.UTC().Format(time.RFC3339)
+	}
+	payload, err := factschema.EncodePackageRegistryRegistryEvent(packageregistryv1.RegistryEvent{
+		EventKey:            eventKey,
+		EventType:           eventType,
+		PackageID:           optionalStringPtr(pkg.PackageID),
+		VersionID:           optionalStringPtr(versionID),
+		Version:             optionalStringPtr(version),
+		Ecosystem:           optionalStringPtr(string(pkg.Ecosystem)),
+		Registry:            optionalStringPtr(pkg.Registry),
+		ArtifactKey:         optionalStringPtr(artifactKey),
+		Actor:               optionalStringPtr(observation.Actor),
+		Message:             optionalStringPtr(sanitizeText(observation.Message)),
+		OccurredAt:          optionalStringPtr(occurredAt),
+		CollectorInstanceID: stringPtr(observation.CollectorInstanceID),
+		CorrelationAnchors:  correlationAnchors(pkg.PackageID, versionID, eventKey, artifactKey),
+	})
+	if err != nil {
+		return sdk.Fact{}, fmt.Errorf("encode registry event payload: %w", err)
 	}
 
 	return newFact(factInput{

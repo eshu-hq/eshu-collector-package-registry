@@ -40,14 +40,29 @@ type Settings struct {
 	Targets             []FetchTarget
 	DerivedTargets      DerivedTargetConfig
 	Limits              ResourceUse
+	HostGitHubAppToken  *HostGitHubAppToken
+}
+
+// HostGitHubAppToken carries the host-minted GitHub App installation token
+// scoped to a single collector target. Its Token field must never be logged or
+// emitted into errors, statuses, or facts.
+type HostGitHubAppToken struct {
+	Token   string
+	ScopeID string
 }
 
 // activationConfig is the activation `config` map shape. The field names
 // mirror the in-tree collector's per-target JSON.
 type activationConfig struct {
-	Targets []targetJSON `json:"targets"`
-	Derive  derivedJSON  `json:"derive_from_owned_packages"`
-	Limits  *limitsJSON  `json:"limits"`
+	Targets            []targetJSON            `json:"targets"`
+	Derive             derivedJSON             `json:"derive_from_owned_packages"`
+	Limits             *limitsJSON             `json:"limits"`
+	HostGitHubAppToken *hostGitHubAppTokenJSON `json:"host_github_app_token"`
+}
+
+type hostGitHubAppTokenJSON struct {
+	Token   string `json:"token"`
+	ScopeID string `json:"scope_id"`
 }
 
 type targetJSON struct {
@@ -63,6 +78,12 @@ type targetJSON struct {
 	SourceURI      string   `json:"source_uri"`
 	MetadataURL    string   `json:"metadata_url"`
 	DocumentFormat string   `json:"document_format"`
+	DiscoveryMode  string   `json:"discovery_mode"`
+	Repository     string   `json:"repository"`
+	CatalogURL     string   `json:"catalog_url"`
+	APIURL         string   `json:"api_url"`
+	OwnerType      string   `json:"owner_type"`
+	AuthMode       string   `json:"auth_mode"`
 	UsernameEnv    string   `json:"username_env"`
 	PasswordEnv    string   `json:"password_env"`
 	BearerTokenEnv string   `json:"bearer_token_env"`
@@ -76,10 +97,14 @@ type derivedJSON struct {
 }
 
 type limitsJSON struct {
-	MaxRecordsPerClaim  *int `json:"maxRecordsPerClaim"`
-	MaxPayloadBytes     *int `json:"maxPayloadBytes"`
-	MaxResultBytes      *int `json:"maxResultBytes"`
-	ClaimTimeoutSeconds *int `json:"claimTimeoutSeconds"`
+	MaxRecordsPerClaim      *int `json:"maxRecordsPerClaim"`
+	MaxRecordsPerClaimSnake *int `json:"max_records_per_claim"`
+	MaxPayloadBytes         *int `json:"maxPayloadBytes"`
+	MaxPayloadBytesSnake    *int `json:"max_payload_bytes"`
+	MaxResultBytes          *int `json:"maxResultBytes"`
+	MaxResultBytesSnake     *int `json:"max_result_bytes"`
+	ClaimTimeoutSeconds     *int `json:"claimTimeoutSeconds"`
+	ClaimTimeoutSnake       *int `json:"claim_timeout_seconds"`
 }
 
 // ParseSettings validates the activation config for the claimed scope. getenv
@@ -96,22 +121,12 @@ func ParseSettings(raw map[string]any, instanceID string, getenv func(string) st
 	if err := decoder.Decode(&cfg); err != nil {
 		return Settings{}, configErrorf("decode package registry collector config: %s", decodeReason(err))
 	}
-	limits := DefaultResourceUse()
-	if cfg.Limits != nil {
-		if cfg.Limits.MaxRecordsPerClaim != nil {
-			limits.MaxRecordsPerClaim = *cfg.Limits.MaxRecordsPerClaim
-		}
-		if cfg.Limits.MaxPayloadBytes != nil {
-			limits.MaxPayloadBytes = *cfg.Limits.MaxPayloadBytes
-		}
-		if cfg.Limits.MaxResultBytes != nil {
-			limits.MaxResultBytes = *cfg.Limits.MaxResultBytes
-		}
-		if cfg.Limits.ClaimTimeoutSeconds != nil {
-			limits.ClaimTimeoutSeconds = *cfg.Limits.ClaimTimeoutSeconds
-		}
+	limits, err := resolveLimitsConfig(cfg.Limits)
+	if err != nil {
+		return Settings{}, err
 	}
-	if err := limits.validate(); err != nil {
+	hostToken, err := parseHostGitHubAppToken(cfg.HostGitHubAppToken)
+	if err != nil {
 		return Settings{}, err
 	}
 	targets := make([]FetchTarget, 0, len(cfg.Targets))
@@ -152,12 +167,104 @@ func ParseSettings(raw map[string]any, instanceID string, getenv func(string) st
 	if len(targets) == 0 && !derived.Enabled {
 		return Settings{}, configErrorf("at least one package-registry target is required")
 	}
+	if hostToken != nil {
+		matched := false
+		for i := range targets {
+			if targets[i].Base.ScopeID == hostToken.ScopeID {
+				matched = true
+				if strings.TrimSpace(targets[i].BearerToken) == "" {
+					targets[i].BearerToken = hostToken.Token
+				}
+			}
+		}
+		if !matched && !derived.Enabled {
+			return Settings{}, configErrorf("host_github_app_token scope_id does not match any configured target")
+		}
+	}
 	return Settings{
 		CollectorInstanceID: collectorID,
 		Targets:             targets,
 		DerivedTargets:      derived,
 		Limits:              limits.withDefaults(),
+		HostGitHubAppToken:  hostToken,
 	}, nil
+}
+
+func resolveLimitsConfig(cfg *limitsJSON) (ResourceUse, error) {
+	limits := DefaultResourceUse()
+	if cfg == nil {
+		return limits, nil
+	}
+	maxRecords, err := pickLimitValue(cfg.MaxRecordsPerClaim, cfg.MaxRecordsPerClaimSnake, "maxRecordsPerClaim")
+	if err != nil {
+		return ResourceUse{}, err
+	}
+	if maxRecords != nil {
+		limits.MaxRecordsPerClaim = *maxRecords
+	}
+	maxPayload, err := pickLimitValue(cfg.MaxPayloadBytes, cfg.MaxPayloadBytesSnake, "maxPayloadBytes")
+	if err != nil {
+		return ResourceUse{}, err
+	}
+	if maxPayload != nil {
+		limits.MaxPayloadBytes = *maxPayload
+	}
+	maxResult, err := pickLimitValue(cfg.MaxResultBytes, cfg.MaxResultBytesSnake, "maxResultBytes")
+	if err != nil {
+		return ResourceUse{}, err
+	}
+	if maxResult != nil {
+		limits.MaxResultBytes = *maxResult
+	}
+	claimTimeout, err := pickLimitValue(cfg.ClaimTimeoutSeconds, cfg.ClaimTimeoutSnake, "claimTimeoutSeconds")
+	if err != nil {
+		return ResourceUse{}, err
+	}
+	if claimTimeout != nil {
+		limits.ClaimTimeoutSeconds = *claimTimeout
+	}
+	if err := limits.validate(); err != nil {
+		return ResourceUse{}, err
+	}
+	return limits, nil
+}
+
+func pickLimitValue(camel, snake *int, name string) (*int, error) {
+	if camel != nil && snake != nil && *camel != *snake {
+		return nil, configErrorf("conflicting camelCase and snake_case values for limits.%s", name)
+	}
+	if camel != nil {
+		return camel, nil
+	}
+	return snake, nil
+}
+
+func parseHostGitHubAppToken(raw *hostGitHubAppTokenJSON) (*HostGitHubAppToken, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	token := strings.TrimSpace(raw.Token)
+	scopeID := strings.TrimSpace(raw.ScopeID)
+	if token == "" {
+		return nil, configErrorf("host_github_app_token token must not be blank")
+	}
+	if scopeID == "" {
+		return nil, configErrorf("host_github_app_token scope_id must not be blank")
+	}
+	return &HostGitHubAppToken{
+		Token:   token,
+		ScopeID: scopeID,
+	}, nil
+}
+
+func validateTargetAuthForClaim(target FetchTarget, hostToken *HostGitHubAppToken) error {
+	if target.AuthMode != AuthModeHostMinted {
+		return nil
+	}
+	if hostToken == nil || hostToken.ScopeID != target.Base.ScopeID || strings.TrimSpace(hostToken.Token) == "" {
+		return configErrorf("target auth_mode host_minted requires matching host_github_app_token")
+	}
+	return nil
 }
 
 // mapTarget resolves one activation target, reading credentials from the
@@ -179,6 +286,14 @@ func mapTarget(target targetJSON, getenv func(string) string) (FetchTarget, erro
 	if documentFormat != DocumentFormatNative && documentFormat != DocumentFormatArtifactoryPackage {
 		return FetchTarget{}, configErrorf("unsupported document_format")
 	}
+	discoveryMode := strings.TrimSpace(target.DiscoveryMode)
+	if !isSupportedDiscoveryMode(discoveryMode) {
+		return FetchTarget{}, configErrorf("unsupported discovery_mode")
+	}
+	authMode := strings.TrimSpace(target.AuthMode)
+	if !isSupportedAuthMode(authMode) {
+		return FetchTarget{}, configErrorf("unsupported auth_mode")
+	}
 	ecosystem := NormalizeEcosystem(Ecosystem(target.Ecosystem))
 	if ecosystem == "" {
 		if strings.TrimSpace(target.Ecosystem) == "" {
@@ -186,25 +301,75 @@ func mapTarget(target targetJSON, getenv func(string) string) (FetchTarget, erro
 		}
 		return FetchTarget{}, configErrorf("ecosystem is unsupported")
 	}
+	provider := strings.TrimSpace(target.Provider)
+	if isGitHubPackagesDiscovery(discoveryMode, provider) && githubPackagesType(ecosystem) == "" {
+		return FetchTarget{}, configErrorf("github_packages discovery does not support configured ecosystem")
+	}
+	metadataURL := strings.TrimRight(strings.TrimSpace(target.MetadataURL), "/")
+	if (discoveryMode == "" || discoveryMode == DiscoveryModePackage) && metadataURL == "" && len(compactPackageList(target.Packages)) > 1 {
+		return FetchTarget{}, configErrorf("native single-package target accepts at most one entry in packages")
+	}
+	apiURL := strings.TrimRight(strings.TrimSpace(firstNonBlank(target.APIURL, target.CatalogURL)), "/")
+	registryURL := strings.TrimRight(strings.TrimSpace(target.Registry), "/")
 	return FetchTarget{
 		Base: TargetConfig{
-			Provider:     strings.TrimSpace(target.Provider),
+			Provider:     provider,
 			Ecosystem:    ecosystem,
-			Registry:     strings.TrimRight(strings.TrimSpace(target.Registry), "/"),
+			Registry:     registryURL,
 			ScopeID:      strings.TrimSpace(target.ScopeID),
 			Namespace:    strings.TrimSpace(target.Namespace),
 			Packages:     target.Packages,
 			PackageLimit: target.PackageLimit,
 			VersionLimit: target.VersionLimit,
 			Visibility:   visibility,
-			SourceURI:    strings.TrimSpace(firstNonBlank(target.SourceURI, target.MetadataURL)),
+			SourceURI:    strings.TrimSpace(firstNonBlank(target.SourceURI, target.MetadataURL, apiURL)),
 		},
-		MetadataURL:    strings.TrimRight(strings.TrimSpace(target.MetadataURL), "/"),
+		MetadataURL:    metadataURL,
+		APIURL:         apiURL,
+		RegistryURL:    registryURL,
 		DocumentFormat: documentFormat,
+		DiscoveryMode:  discoveryMode,
+		Repository:     strings.TrimSpace(target.Repository),
+		OwnerType:      strings.TrimSpace(strings.ToLower(target.OwnerType)),
+		AuthMode:       authMode,
 		Username:       getenv(strings.TrimSpace(target.UsernameEnv)),
 		Password:       getenv(strings.TrimSpace(target.PasswordEnv)),
 		BearerToken:    getenv(strings.TrimSpace(target.BearerTokenEnv)),
 	}, nil
+}
+
+func isGitHubPackagesDiscovery(discoveryMode, provider string) bool {
+	if discoveryMode == DiscoveryModeGitHubPackages {
+		return true
+	}
+	if discoveryMode == DiscoveryModeCatalog {
+		p := strings.ToLower(strings.TrimSpace(provider))
+		return p == "github_packages" || p == "github"
+	}
+	return false
+}
+
+func isSupportedDiscoveryMode(mode string) bool {
+	switch mode {
+	case "",
+		DiscoveryModePackage,
+		DiscoveryModeCatalog,
+		DiscoveryModeArtifactoryAQL,
+		DiscoveryModeArtifactoryStorage,
+		DiscoveryModeGitHubPackages:
+		return true
+	default:
+		return false
+	}
+}
+
+func isSupportedAuthMode(mode string) bool {
+	switch mode {
+	case "", "none", "env", "token_env", AuthModeHostMinted:
+		return true
+	default:
+		return false
+	}
 }
 
 // mapDerivedTargets resolves the derive-from-owned-packages block. A

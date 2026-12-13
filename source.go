@@ -95,19 +95,23 @@ func (h Handler) Handle(ctx context.Context, request Request) sdk.Result {
 		h.logConfigFailure(claim, err)
 		return budgetResult(claim, started, FailureInvalidConfig)
 	}
+	if err := validateTargetAuthForClaim(target, settings.HostGitHubAppToken); err != nil {
+		h.logConfigFailure(claim, err)
+		return budgetResult(claim, started, FailureInvalidConfig)
+	}
 	factCtx := FactContext{
 		ScopeID:             target.Base.ScopeID,
 		GenerationID:        claim.GenerationID,
 		CollectorInstanceID: settings.CollectorInstanceID,
 		SourceSystem:        claimSourceSystem(claim),
 		ObservedAt:          started,
-		SourceURI:           firstNonBlank(target.Base.SourceURI, target.MetadataURL),
+		SourceURI:           firstNonBlank(target.Base.SourceURI, target.MetadataURL, target.APIURL),
 	}
 	if warning, err := prefetchWarningFact(target, factCtx); err != nil {
 		h.logFailure(claim, FailureInvalidEvidence, "prefetch", 0, 0, 0)
 		return failureResult(claim, started, classifyFailure(err), h.now().Sub(started))
 	} else if warning != nil {
-		return h.completeResult(claim, settings, []sdk.Fact{*warning}, 1, started)
+		return h.partialResult(claim, settings, []sdk.Fact{*warning}, 1, started)
 	}
 	document, err := h.provider().FetchMetadata(runCtx, target)
 	if err != nil {
@@ -122,14 +126,14 @@ func (h Handler) Handle(ctx context.Context, request Request) sdk.Result {
 		if isMetadataTooLarge(err) {
 			warning, warningErr := metadataTooLargeWarningFact(target, factCtx)
 			if warningErr == nil {
-				return h.completeResult(claim, settings, []sdk.Fact{warning}, 1, started)
+				return h.partialResult(claim, settings, []sdk.Fact{warning}, 1, started)
 			}
 			err = errors.Join(err, warningErr)
 		}
 		if derived && isRegistryNotFound(err) {
 			warning, warningErr := missingMetadataWarningFact(target, factCtx)
 			if warningErr == nil {
-				return h.partialResult(claim, settings, []sdk.Fact{warning}, started)
+				return h.partialResult(claim, settings, []sdk.Fact{warning}, 1, started)
 			}
 			err = errors.Join(err, warningErr)
 		}
@@ -155,7 +159,7 @@ func (h Handler) collectDocument(
 		observedAt = h.now().UTC()
 	}
 	factCtx.ObservedAt = observedAt
-	sourceURI := safeSourceURI(firstNonBlank(document.SourceURI, target.Base.SourceURI, target.MetadataURL))
+	sourceURI := safeSourceURI(firstNonBlank(document.SourceURI, target.Base.SourceURI, target.MetadataURL, target.APIURL))
 	factCtx.SourceURI = sourceURI
 	parserCtx := MetadataParserContext{
 		Ecosystem:           target.Base.Ecosystem,
@@ -167,10 +171,10 @@ func (h Handler) collectDocument(
 		SourceURI:           sourceURI,
 		Visibility:          target.Base.Visibility,
 	}
-	parsed, err := h.parseMetadata(parserCtx, target, document.Body)
+	parsed, err := h.parseMetadataDocument(parserCtx, target, document)
 	if err != nil {
 		if warning, handled, warningErr := parserWarningFact(target, factCtx, err); warningErr == nil && handled {
-			return h.partialResult(claim, settings, []sdk.Fact{warning}, started)
+			return h.partialResult(claim, settings, []sdk.Fact{warning}, 1, started)
 		} else if warningErr != nil {
 			err = errors.Join(err, warningErr)
 		}
@@ -194,7 +198,22 @@ func (h Handler) collectDocument(
 		return failureResult(claim, started, failure, latency)
 	}
 	facts = dedupeFacts(facts)
-	return h.completeResult(claim, settings, facts, countWarnings(parsed), started)
+	warnings := countWarnings(parsed)
+	if warnings > 0 {
+		return h.partialResult(claim, settings, facts, warnings, started)
+	}
+	return h.completeResult(claim, settings, facts, 0, started)
+}
+
+func (h Handler) parseMetadataDocument(
+	ctx MetadataParserContext,
+	target FetchTarget,
+	document MetadataDocument,
+) (ParsedMetadata, error) {
+	if document.DocumentType == documentTypeCatalog {
+		return ParseCatalogBundleMetadata(ctx, document.Body)
+	}
+	return h.parseMetadata(ctx, target, document.Body)
 }
 
 func (h Handler) parseMetadata(
@@ -272,6 +291,26 @@ func stoppedAtClaimDeadline(ctx context.Context) bool {
 	return errors.Is(context.Cause(ctx), errClaimDeadline)
 }
 
+func (h Handler) checkFactAndPayloadBudgets(
+	claim sdk.Claim,
+	settings Settings,
+	facts []sdk.Fact,
+	started time.Time,
+) (bool, sdk.Result) {
+	if len(facts) > settings.Limits.MaxRecordsPerClaim {
+		h.logFailure(claim, FailureRecordBudget, "", 0, 0, 0)
+		return true, budgetResult(claim, started, FailureRecordBudget)
+	}
+	for _, fact := range facts {
+		raw, err := json.Marshal(fact.Payload)
+		if err != nil || len(raw) > settings.Limits.MaxPayloadBytes {
+			h.logFailure(claim, FailurePayloadBudget, "", 0, 0, 0)
+			return true, budgetResult(claim, started, FailurePayloadBudget)
+		}
+	}
+	return false, sdk.Result{}
+}
+
 func (h Handler) completeResult(
 	claim sdk.Claim,
 	settings Settings,
@@ -279,37 +318,37 @@ func (h Handler) completeResult(
 	warningCount int,
 	started time.Time,
 ) sdk.Result {
-	latency := h.now().Sub(started)
-	if len(facts) > settings.Limits.MaxRecordsPerClaim {
-		h.logFailure(claim, FailureRecordBudget, "", 0, 0, 0)
-		return budgetResult(claim, started, FailureRecordBudget)
-	}
-	for _, fact := range facts {
-		raw, err := json.Marshal(fact.Payload)
-		if err != nil || len(raw) > settings.Limits.MaxPayloadBytes {
-			h.logFailure(claim, FailurePayloadBudget, "", 0, 0, 0)
-			return budgetResult(claim, started, FailurePayloadBudget)
-		}
-	}
-	result := completeResult(claim, started, facts, warningCount, packageFreshnessHint(facts), latency)
-	if over, terminal := h.checkResultBudget(claim, settings, result); over {
-		return terminal
-	}
-	if _, err := sdk.NewValidator(Contract()).ValidateResult(result); err != nil {
-		h.logFailure(claim, FailureInvalidEvidence, "validate_result", 0, 0, 0)
-		return failureResult(claim, started, Failure{Class: FailureInvalidEvidence, Terminal: true}, latency)
-	}
-	return result
+	return h.finalizeResult(sdk.ResultComplete, claim, settings, facts, warningCount, started)
 }
 
 func (h Handler) partialResult(
 	claim sdk.Claim,
 	settings Settings,
 	facts []sdk.Fact,
+	warningCount int,
+	started time.Time,
+) sdk.Result {
+	return h.finalizeResult(sdk.ResultPartial, claim, settings, facts, warningCount, started)
+}
+
+func (h Handler) finalizeResult(
+	status sdk.ResultState,
+	claim sdk.Claim,
+	settings Settings,
+	facts []sdk.Fact,
+	warningCount int,
 	started time.Time,
 ) sdk.Result {
 	latency := h.now().Sub(started)
-	result := partialResult(claim, started, facts, packageFreshnessHint(facts), latency)
+	if over, terminal := h.checkFactAndPayloadBudgets(claim, settings, facts, started); over {
+		return terminal
+	}
+	var result sdk.Result
+	if status == sdk.ResultPartial {
+		result = partialResult(claim, started, facts, warningCount, packageFreshnessHint(facts), latency)
+	} else {
+		result = completeResult(claim, started, facts, warningCount, packageFreshnessHint(facts), latency)
+	}
 	if over, terminal := h.checkResultBudget(claim, settings, result); over {
 		return terminal
 	}

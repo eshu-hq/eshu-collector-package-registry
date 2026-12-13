@@ -15,6 +15,7 @@ const (
 	warningCodeUnsupportedMetadataSource = "unsupported_metadata_source"
 	warningCodeMalformedMetadata         = "malformed_metadata"
 	warningCodeCredentialsMissing        = "credentials_missing"
+	warningCodeSecondaryFetchFailed      = "secondary_fetch_failed"
 )
 
 // prefetchWarningFact short-circuits before any fetch: a private-visibility
@@ -95,9 +96,23 @@ func warningFact(target FetchTarget, ctx FactContext, warningCode, message strin
 	}, ctx.SourceSystem)
 }
 
+func targetHasLiveEndpoint(target FetchTarget) bool {
+	if strings.TrimSpace(target.MetadataURL) != "" || strings.TrimSpace(target.APIURL) != "" {
+		return true
+	}
+	switch target.DiscoveryMode {
+	case DiscoveryModeCatalog,
+		DiscoveryModeArtifactoryAQL,
+		DiscoveryModeArtifactoryStorage,
+		DiscoveryModeGitHubPackages:
+		return true
+	}
+	return !targetHasNoNativeMetadataSource(target)
+}
+
 func targetNeedsCredentials(target FetchTarget) bool {
 	return target.Base.Visibility == VisibilityPrivate &&
-		strings.TrimSpace(target.MetadataURL) != "" &&
+		targetHasLiveEndpoint(target) &&
 		strings.TrimSpace(target.BearerToken) == "" &&
 		strings.TrimSpace(target.Username) == "" &&
 		target.Password == ""
@@ -108,13 +123,15 @@ func targetHasNoNativeMetadataSource(target FetchTarget) bool {
 		strings.TrimSpace(target.DocumentFormat) == DocumentFormatArtifactoryPackage {
 		return false
 	}
+	switch target.DiscoveryMode {
+	case DiscoveryModeCatalog,
+		DiscoveryModeArtifactoryAQL,
+		DiscoveryModeArtifactoryStorage,
+		DiscoveryModeGitHubPackages:
+		return false
+	}
 	switch target.Base.Ecosystem {
-	case EcosystemGoModule,
-		EcosystemMaven,
-		EcosystemNuGet,
-		EcosystemComposer,
-		EcosystemRubyGems,
-		EcosystemCargo:
+	case EcosystemComposer:
 		return true
 	default:
 		return false
