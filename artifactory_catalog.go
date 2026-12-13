@@ -188,7 +188,7 @@ func artifactoryAPIBase(target FetchTarget) string {
 func artifactoryAQLQuery(ecosystem Ecosystem, repo string, limit int) string {
 	criteria := fmt.Sprintf(`"repo":"%s"`, escapeAQLString(repo))
 	if ecosystem == EcosystemNPM {
-		criteria += `,"name":{"$match":"*.tgz"},"path":{"$nmatch":".npm*"}`
+		criteria += `,"path":{"$nmatch":".npm*"},"$or":[{"name":{"$match":"*.tgz"}},{"name":{"$match":"*.tar.gz"}}]`
 	}
 	return fmt.Sprintf(`items.find({%s}).sort({"$desc":["modified"]}).limit(%d)`, criteria, limit)
 }

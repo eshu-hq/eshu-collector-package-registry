@@ -86,7 +86,7 @@ func runArtifactoryNPMLayout(t *testing.T, aqlBody string) (sdk.Result, string, 
 			"repository":     "npm",
 			"discovery_mode": "artifactory_aql",
 			"scope_id":       scopeID,
-			"visibility":     "private",
+			"visibility":     "public",
 			"package_limit":  10,
 			"version_limit":  5,
 			"username_env":   "ARTIFACTORY_USER",
@@ -160,8 +160,8 @@ func TestArtifactoryAQLNPMLiveLayouts(t *testing.T) {
 		t.Fatalf("artifact paths=%v, want %v", artifactPaths, wantArtifacts)
 	}
 
-	if !strings.Contains(query, `"name":{"$match":"*.tgz"}`) {
-		t.Fatalf("AQL query %q must restrict npm items to tarballs", query)
+	if !strings.Contains(query, `"$or":[{"name":{"$match":"*.tgz"}},{"name":{"$match":"*.tar.gz"}}]`) {
+		t.Fatalf("AQL query %q must restrict npm items to .tgz or .tar.gz tarballs", query)
 	}
 	if !strings.Contains(query, `"path":{"$nmatch":".npm*"}`) {
 		t.Fatalf("AQL query %q must exclude Artifactory internal dot directories", query)
@@ -219,23 +219,69 @@ func TestParseArtifactoryNPMCoords(t *testing.T) {
 	}
 }
 
-// TestArtifactoryCatalogDropsItemsWithInvalidIdentity pins that one item whose
-// path yields a name the ecosystem rejects is dropped with a malformed_metadata
-// warning instead of failing the whole claim at bound_metadata.
+// TestArtifactoryCatalogDropsItemsWithInvalidIdentity pins end-to-end through
+// Handler.Handle and Contract().ValidateResult that an item whose path yields
+// a name the ecosystem rejects is dropped with a malformed_metadata warning
+// (ResultPartial) instead of failing the whole claim at bound_metadata.
 func TestArtifactoryCatalogDropsItemsWithInvalidIdentity(t *testing.T) {
 	t.Parallel()
 
-	target := FetchTarget{Base: TargetConfig{Ecosystem: EcosystemComposer, Registry: "jfrog.invalid/composer"}}
-	hosting := catalogHostingEntry{Provider: "jfrog", Repository: "composer-local"}
-	items := []artifactoryAQLItem{
-		{Repo: "composer-local", Path: "vendor", Name: "vendor-1.0.0.zip", Modified: "2026-05-01T00:00:00Z"},
+	const composerAQL = `{"results":[{"repo":"composer-local","path":"vendor","name":"vendor-1.0.0.zip","type":"file","size":100,"modified":"2026-05-01T00:00:00Z"}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/artifactory/api/repositories/composer-local":
+			writeHTTPTestBody(t, w, `{"key":"composer-local","rclass":"local","packageType":"composer"}`)
+		case "/artifactory/api/search/aql":
+			writeHTTPTestBody(t, w, composerAQL)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	const scopeID = "artifactory://jfrog.invalid/composer-local"
+	res := (Handler{
+		Provider: HTTPMetadataProvider{Client: server.Client()},
+		Now:      func() time.Time { return time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC) },
+	}).Handle(context.Background(), Request{
+		ProtocolVersion: sdk.ProtocolVersionV1Alpha1,
+		Claim:           testClaim(scopeID),
+		Contract:        Contract(),
+		Config: testConfig(map[string]any{
+			"provider":       "jfrog",
+			"ecosystem":      "composer",
+			"registry":       server.URL + "/artifactory/composer-local",
+			"api_url":        server.URL + "/artifactory",
+			"repository":     "composer-local",
+			"discovery_mode": "artifactory_aql",
+			"scope_id":       scopeID,
+			"visibility":     "public",
+			"package_limit":  10,
+		}),
+	})
+	if res.State != sdk.ResultPartial {
+		t.Fatalf("State=%q, want partial for quarantined invalid identity (statuses=%+v)", res.State, res.Statuses)
 	}
-	bundle := buildArtifactoryCatalogBundle(target, "https://jfrog.invalid/artifactory", hosting, items, 10)
-	if len(bundle.Packages) != 0 {
-		t.Fatalf("packages=%+v, want none for a composer name without vendor namespace", bundle.Packages)
+	if _, err := sdk.NewValidator(Contract()).ValidateResult(res); err != nil {
+		t.Fatalf("ValidateResult(partial) = %v", err)
 	}
-	if len(bundle.Warnings) != 1 || bundle.Warnings[0].WarningCode != warningCodeMalformedMetadata ||
-		!strings.Contains(bundle.Warnings[0].Message, "vendor/vendor-1.0.0.zip") {
-		t.Fatalf("warnings=%+v, want one malformed_metadata warning naming the item", bundle.Warnings)
+	assertFactsDecodeAll(t, res.Facts)
+	var warningCount int
+	for _, f := range res.Facts {
+		if f.Kind == FactKindPackage {
+			t.Fatalf("unexpected package fact %+v for invalid composer identity", f.Payload)
+		}
+		if f.Kind == FactKindWarning {
+			warningCount++
+			if got := f.Payload["warning_code"]; got != warningCodeMalformedMetadata {
+				t.Fatalf("warning_code=%v, want %q", got, warningCodeMalformedMetadata)
+			}
+			if msg, ok := f.Payload["message"].(string); !ok || !strings.Contains(msg, "vendor/vendor-1.0.0.zip") {
+				t.Fatalf("warning message=%q, want vendor/vendor-1.0.0.zip", msg)
+			}
+		}
+	}
+	if warningCount != 1 {
+		t.Fatalf("warning facts=%d, want 1", warningCount)
 	}
 }
