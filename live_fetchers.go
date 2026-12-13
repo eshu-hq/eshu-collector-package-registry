@@ -56,14 +56,10 @@ func (p HTTPMetadataProvider) doRequest(
 		}
 	}
 
-	resp, err := p.httpClient().Do(req)
+	resp, err := p.httpClientForTarget(target).Do(req)
 	if err != nil {
-		class := RegistryFailureRetryable
-		if errors.Is(err, context.Canceled) {
-			class = RegistryFailureCanceled
-		}
 		return nil, 0, nil, RegistryFailure{
-			Class:     class,
+			Class:     classifyTransportFailureClass(err),
 			Operation: "fetch_metadata",
 			Cause:     err,
 		}

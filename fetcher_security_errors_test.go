@@ -6,9 +6,11 @@ package collector
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -337,4 +339,156 @@ func TestF2SecondaryFetchErrorsNeverSilentlyReturnComplete(t *testing.T) {
 		"api_url": server.URL + "/art-404", "repository": "npm-local", "discovery_mode": "artifactory_aql",
 		"scope_id": "artifactory://jfrog/npm-local",
 	}))
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestRedirectHTTPSDowngradeRefusedAndNeverLeaksCredentials(t *testing.T) {
+	t.Parallel()
+
+	const bearerSecret = "redirect-downgrade-canary"
+	var plainHits, plainAuthLeaks, tlsAuthSeen atomic.Int32
+	plainServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		plainHits.Add(1)
+		if r.Header.Get("Authorization") != "" {
+			plainAuthLeaks.Add(1)
+		}
+		writeHTTPTestBody(t, w, `{"name":"downgraded"}`)
+	}))
+	defer plainServer.Close()
+
+	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer "+bearerSecret {
+			tlsAuthSeen.Add(1)
+		}
+		http.Redirect(w, r, plainServer.URL+"/downgraded", http.StatusFound)
+	}))
+	defer tlsServer.Close()
+
+	provider := HTTPMetadataProvider{Client: tlsServer.Client()}
+	ctx := context.Background()
+
+	if _, err := provider.FetchMetadata(ctx, FetchTarget{Base: TargetConfig{Ecosystem: EcosystemNPM}, MetadataURL: tlsServer.URL + "/left-pad", BearerToken: bearerSecret}); !errors.Is(err, errRedirectSchemeDowngrade) {
+		t.Fatalf("FetchMetadata(HTTPS->HTTP redirect) error = %v, want %v", err, errRedirectSchemeDowngrade)
+	}
+	if _, _, _, err := provider.doRequest(ctx, FetchTarget{RegistryURL: tlsServer.URL, BearerToken: bearerSecret}, http.MethodGet, tlsServer.URL+"/api/v1/crates/demo", jsonMetadataAcceptHeader, "", nil); !errors.Is(err, errRedirectSchemeDowngrade) {
+		t.Fatalf("doRequest(HTTPS->HTTP redirect) error = %v, want %v", err, errRedirectSchemeDowngrade)
+	}
+	if !shouldAbortSecondaryFetch(ctx, errRedirectSchemeDowngrade) {
+		t.Fatal("HTTPS->HTTP redirect downgrade must abort secondary fetches")
+	}
+	if tlsAuthSeen.Load() != 2 || plainAuthLeaks.Load() != 0 || plainHits.Load() != 0 {
+		t.Fatalf("tlsAuthSeen=%d plainAuthLeaks=%d plainHits=%d, want 2/0/0", tlsAuthSeen.Load(), plainAuthLeaks.Load(), plainHits.Load())
+	}
+}
+
+func TestRedirectSubdomainAndCrossHostStripsCredentialsAndCapsHops(t *testing.T) {
+	t.Parallel()
+
+	const bearerSecret = "redirect-subdomain-canary"
+	var primaryInitialAuth, sameHostHopAuth, untrustedHopAuth, bounceBackHopAuth, loopHops, customCheckCalls atomic.Int32
+
+	redirectResp := func(req *http.Request, loc string) *http.Response {
+		return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": []string{loc}}, Body: http.NoBody, Request: req}
+	}
+	jsonResp := func(req *http.Request, body string) *http.Response {
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}
+	}
+	hasCredHeader := func(h http.Header) bool {
+		return h.Get("Authorization") != "" || h.Get("Cookie") != "" || h.Get("Cookie2") != "" || h.Get("Proxy-Authorization") != ""
+	}
+	countIf := func(cond bool, counter *atomic.Int32) {
+		if cond {
+			counter.Add(1)
+		}
+	}
+
+	injectedClient := &http.Client{
+		Timeout: 12 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			customCheckCalls.Add(1)
+			return nil
+		},
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			switch req.URL.Host + req.URL.Path {
+			case "registry.example.invalid/sub":
+				countIf(req.Header.Get("Authorization") != "", &primaryInitialAuth)
+				return redirectResp(req, "https://evil.registry.example.invalid/pkg"), nil
+			case "registry.example.invalid/cross":
+				countIf(req.Header.Get("Authorization") != "", &primaryInitialAuth)
+				return redirectResp(req, "https://cdn.other.invalid/pkg"), nil
+			case "evil.registry.example.invalid/pkg", "cdn.other.invalid/pkg":
+				countIf(hasCredHeader(req.Header), &untrustedHopAuth)
+				return jsonResp(req, `{"name":"external-ok"}`), nil
+			case "registry.example.invalid/bounce":
+				return redirectResp(req, "https://evil.registry.example.invalid/bounce-hop"), nil
+			case "evil.registry.example.invalid/bounce-hop":
+				countIf(hasCredHeader(req.Header), &untrustedHopAuth)
+				return redirectResp(req, "https://registry.example.invalid/final"), nil
+			case "registry.example.invalid/final":
+				countIf(hasCredHeader(req.Header), &bounceBackHopAuth)
+				return jsonResp(req, `{"name":"bounced"}`), nil
+			case "registry.example.invalid/same":
+				return redirectResp(req, "https://registry.example.invalid/v2/same"), nil
+			case "registry.example.invalid/v2/same":
+				countIf(req.Header.Get("Authorization") == "Bearer "+bearerSecret, &sameHostHopAuth)
+				return jsonResp(req, `{"name":"same-host"}`), nil
+			case "registry.example.invalid/loop":
+				loopHops.Add(1)
+				return redirectResp(req, "https://registry.example.invalid/loop"), nil
+			default:
+				return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody, Request: req}, nil
+			}
+		}),
+	}
+
+	provider := HTTPMetadataProvider{Client: injectedClient}
+	ctx := context.Background()
+	target := FetchTarget{Base: TargetConfig{Ecosystem: EcosystemNPM}, RegistryURL: "https://registry.example.invalid", BearerToken: bearerSecret}
+
+	subTarget := target
+	subTarget.MetadataURL = "https://registry.example.invalid/sub"
+	if doc, err := provider.FetchMetadata(ctx, subTarget); err != nil || string(doc.Body) != `{"name":"external-ok"}` {
+		t.Fatalf("FetchMetadata(subdomain redirect) = %q, %v", doc.Body, err)
+	}
+	basicTarget := FetchTarget{RegistryURL: "https://registry.example.invalid", Username: "scanner", Password: "secret"}
+	if body, _, _, err := provider.doRequest(ctx, basicTarget, http.MethodGet, "https://registry.example.invalid/cross", jsonMetadataAcceptHeader, "", nil); err != nil || string(body) != `{"name":"external-ok"}` {
+		t.Fatalf("doRequest(cross-host basic auth redirect) = %q, %v", body, err)
+	}
+	if body, _, _, err := provider.doRequest(ctx, target, http.MethodGet, "https://registry.example.invalid/bounce", jsonMetadataAcceptHeader, "", nil); err != nil || string(body) != `{"name":"bounced"}` {
+		t.Fatalf("doRequest(bounce redirect) = %q, %v", body, err)
+	}
+
+	rawReq, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://registry.example.invalid/sub", nil)
+	if err != nil {
+		t.Fatalf("NewRequestWithContext error = %v", err)
+	}
+	rawReq.Header = http.Header{
+		"Authorization":       []string{"Bearer " + bearerSecret},
+		"Cookie":              []string{"sid=secret"},
+		"Cookie2":             []string{"$Version=1"},
+		"Proxy-Authorization": []string{"Basic c3VwZXI6c2VjcmV0"},
+	}
+	rawClient := provider.httpClient()
+	if rawResp, err := rawClient.Do(rawReq); err != nil || rawClient.Timeout != 12*time.Second {
+		t.Fatalf("rawClient.Do(subdomain) = %v, timeout=%v", err, rawClient.Timeout)
+	} else if cerr := rawResp.Body.Close(); cerr != nil {
+		t.Fatalf("rawResp.Body.Close() error = %v", cerr)
+	}
+
+	if _, _, _, err := provider.doRequest(ctx, target, http.MethodGet, "https://registry.example.invalid/same", jsonMetadataAcceptHeader, "", nil); err != nil {
+		t.Fatalf("doRequest(same-host redirect) error = %v", err)
+	}
+	if sameHostHopAuth.Load() != 1 || primaryInitialAuth.Load() < 3 || untrustedHopAuth.Load() != 0 || bounceBackHopAuth.Load() != 0 || customCheckCalls.Load() == 0 {
+		t.Fatalf("sameHost=%d initial=%d untrusted=%d bounce=%d customCheck=%d", sameHostHopAuth.Load(), primaryInitialAuth.Load(), untrustedHopAuth.Load(), bounceBackHopAuth.Load(), customCheckCalls.Load())
+	}
+
+	if _, _, _, err := provider.doRequest(ctx, target, http.MethodGet, "https://registry.example.invalid/loop", jsonMetadataAcceptHeader, "", nil); !errors.Is(err, errTooManyRedirects) {
+		t.Fatalf("doRequest(redirect loop) error = %v, want %v", err, errTooManyRedirects)
+	}
+	if loopHops.Load() != 10 {
+		t.Fatalf("redirect loop executed %d hops, want 10", loopHops.Load())
+	}
 }

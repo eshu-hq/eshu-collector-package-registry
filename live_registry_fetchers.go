@@ -302,7 +302,7 @@ func shouldAbortSecondaryFetch(ctx context.Context, err error) bool {
 	if ctx != nil && ctx.Err() != nil {
 		return true
 	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errRedirectSchemeDowngrade) {
 		return true
 	}
 	var rf RegistryFailure
