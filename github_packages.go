@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+const githubPackagesMaxPages = 10
+
 type githubPackageSummary struct {
 	Name        string `json:"name"`
 	PackageType string `json:"package_type"`
@@ -48,7 +50,7 @@ func (p HTTPMetadataProvider) fetchGitHubPackagesCatalog(ctx context.Context, ta
 
 	firstURL := apiBase + "/" + ownerSegment + "/" + url.PathEscape(owner) + "/packages?per_page=100&package_type=" + url.QueryEscape(packageType)
 
-	packages, truncatedPackages, err := p.fetchGitHubPackageList(ctx, target, firstURL, pkgLimit)
+	packages, truncatedPackages, packageListPageCap, err := p.fetchGitHubPackageList(ctx, target, firstURL, pkgLimit)
 	if err != nil {
 		return MetadataDocument{}, err
 	}
@@ -68,6 +70,13 @@ func (p HTTPMetadataProvider) fetchGitHubPackagesCatalog(ctx context.Context, ta
 			Severity:    "warning",
 			Message:     fmt.Sprintf("github_packages catalog discovered %d+ packages; kept %d due to package_limit %d", truncatedPackages, pkgLimit, pkgLimit),
 		})
+	} else if packageListPageCap {
+		bundle.Warnings = append(bundle.Warnings, catalogWarningEntry{
+			WarningKey:  "package-limit:" + owner,
+			WarningCode: "package_limit_truncated",
+			Severity:    "warning",
+			Message:     fmt.Sprintf("github_packages catalog for %s reached %d-page pagination cap; kept %d packages, additional packages may exist", owner, githubPackagesMaxPages, len(packages)),
+		})
 	}
 
 	for _, pkg := range packages {
@@ -86,28 +95,19 @@ func (p HTTPMetadataProvider) fetchGitHubPackagesCatalog(ctx context.Context, ta
 		versURL := apiBase + "/" + ownerSegment + "/" + url.PathEscape(owner) +
 			"/packages/" + url.PathEscape(effType) + "/" + url.PathEscape(pkgName) +
 			fmt.Sprintf("/versions?per_page=%d", min(100, verLimit+1))
-		verBody, _, _, err := p.doRequest(ctx, target, http.MethodGet, versURL, jsonMetadataAcceptHeader, "", nil)
+		versions, versionsPageCap, secondaryWarn, err := p.fetchGitHubPackageVersions(ctx, target, pkgName, versURL, verLimit)
 		if err != nil {
-			if shouldAbortSecondaryFetch(ctx, err) {
-				return MetadataDocument{}, err
-			}
-			bundle.Warnings = append(bundle.Warnings, secondaryFetchWarning("github-versions:"+pkgName, "github packages versions", err))
-			bundle.Packages = append(bundle.Packages, entry)
-			continue
+			return MetadataDocument{}, err
 		}
-		var rawVersions []githubPackageVersion
-		if err := json.Unmarshal(verBody, &rawVersions); err != nil {
-			bundle.Warnings = append(bundle.Warnings, secondaryMalformedWarning("github-versions:"+pkgName, "github packages versions"))
-			bundle.Packages = append(bundle.Packages, entry)
-			continue
-		}
-		for _, rv := range rawVersions {
-			if strings.TrimSpace(rv.Name) == "" {
-				continue
-			}
-			entry.Versions = append(entry.Versions, catalogVersionEntry{
-				Version:     strings.TrimSpace(rv.Name),
-				PublishedAt: firstNonBlank(rv.CreatedAt, rv.UpdatedAt),
+		entry.Versions = versions
+		if secondaryWarn != nil {
+			bundle.Warnings = append(bundle.Warnings, *secondaryWarn)
+		} else if versionsPageCap && len(entry.Versions) <= verLimit {
+			bundle.Warnings = append(bundle.Warnings, catalogWarningEntry{
+				WarningKey:  "version-limit:" + entry.Name,
+				WarningCode: "version_limit_truncated",
+				Severity:    "warning",
+				Message:     fmt.Sprintf("github_packages versions for %s reached %d-page pagination cap; kept %d versions, additional versions may exist", entry.Name, githubPackagesMaxPages, len(entry.Versions)),
 			})
 		}
 		bundle.Packages = append(bundle.Packages, entry)
@@ -125,23 +125,62 @@ func (p HTTPMetadataProvider) fetchGitHubPackagesCatalog(ctx context.Context, ta
 	}, nil
 }
 
+func (p HTTPMetadataProvider) fetchGitHubPackageVersions(
+	ctx context.Context,
+	target FetchTarget,
+	pkgName string,
+	nextURL string,
+	verLimit int,
+) ([]catalogVersionEntry, bool, *catalogWarningEntry, error) {
+	versions := make([]catalogVersionEntry, 0, min(verLimit+1, 100))
+	for pageNum := 0; pageNum < githubPackagesMaxPages && nextURL != ""; pageNum++ {
+		verBody, _, headers, err := p.doRequest(ctx, target, http.MethodGet, nextURL, jsonMetadataAcceptHeader, "", nil)
+		if err != nil {
+			if shouldAbortSecondaryFetch(ctx, err) {
+				return nil, false, nil, err
+			}
+			w := secondaryFetchWarning("github-versions:"+pkgName, "github packages versions", err)
+			return versions, false, &w, nil
+		}
+		var rawVersions []githubPackageVersion
+		if err := json.Unmarshal(verBody, &rawVersions); err != nil {
+			w := secondaryMalformedWarning("github-versions:"+pkgName, "github packages versions")
+			return versions, false, &w, nil
+		}
+		for _, rv := range rawVersions {
+			if strings.TrimSpace(rv.Name) == "" {
+				continue
+			}
+			versions = append(versions, catalogVersionEntry{
+				Version:     strings.TrimSpace(rv.Name),
+				PublishedAt: firstNonBlank(rv.CreatedAt, rv.UpdatedAt),
+			})
+		}
+		nextURL = parseGitHubNextLink(headers.Get("Link"), nextURL)
+		if len(versions) > verLimit {
+			break
+		}
+	}
+	truncatedByPageCap := nextURL != "" && len(versions) <= verLimit
+	return versions, truncatedByPageCap, nil, nil
+}
+
 func (p HTTPMetadataProvider) fetchGitHubPackageList(
 	ctx context.Context,
 	target FetchTarget,
 	nextURL string,
 	pkgLimit int,
-) ([]githubPackageSummary, int, error) {
-	collected := make([]githubPackageSummary, 0, pkgLimit)
+) ([]githubPackageSummary, int, bool, error) {
+	collected := make([]githubPackageSummary, 0, min(pkgLimit, 100))
 	totalObserved := 0
-	const maxPages = 10
-	for pageNum := 0; pageNum < maxPages && nextURL != ""; pageNum++ {
+	for pageNum := 0; pageNum < githubPackagesMaxPages && nextURL != ""; pageNum++ {
 		body, _, headers, err := p.doRequest(ctx, target, http.MethodGet, nextURL, jsonMetadataAcceptHeader, "", nil)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, false, err
 		}
 		var page []githubPackageSummary
 		if err := json.Unmarshal(body, &page); err != nil {
-			return nil, 0, fmt.Errorf("parse github packages list: %w", err)
+			return nil, 0, false, fmt.Errorf("parse github packages list: %w", err)
 		}
 		for _, item := range page {
 			totalObserved++
@@ -149,16 +188,16 @@ func (p HTTPMetadataProvider) fetchGitHubPackageList(
 				collected = append(collected, item)
 			}
 		}
-		nextLink := parseGitHubNextLink(headers.Get("Link"), nextURL)
+		nextURL = parseGitHubNextLink(headers.Get("Link"), nextURL)
 		if len(collected) >= pkgLimit {
-			if nextLink != "" {
+			if nextURL != "" {
 				totalObserved++
 			}
 			break
 		}
-		nextURL = nextLink
 	}
-	return collected, totalObserved, nil
+	truncatedByPageCap := nextURL != "" && totalObserved <= pkgLimit
+	return collected, totalObserved, truncatedByPageCap, nil
 }
 
 func parseGitHubNextLink(linkHeader, currentURL string) string {
@@ -180,7 +219,9 @@ func parseGitHubNextLink(linkHeader, currentURL string) string {
 		}
 		candidate := strings.TrimSpace(part[start+1 : end])
 		candParsed, err := url.Parse(candidate)
-		if err != nil || candParsed.Host != currParsed.Host {
+		if err != nil || candParsed.Host == "" ||
+			!strings.EqualFold(candParsed.Host, currParsed.Host) ||
+			!strings.EqualFold(candParsed.Scheme, currParsed.Scheme) {
 			continue
 		}
 		return candidate
