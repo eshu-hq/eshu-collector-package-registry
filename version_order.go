@@ -11,8 +11,9 @@ import (
 
 type parsedVersion struct {
 	valid      bool
+	epoch      int64
 	numbers    []int64
-	stageRank  int // -2 dev, -1 prerelease, 0 stable, 1 post
+	stageRank  int // -2 dev/snapshot, -1 prerelease, 0 stable, 1 post/sp
 	prerelease []prereleaseToken
 }
 
@@ -109,6 +110,12 @@ func compareVersionObservationsDesc(a, b PackageVersionObservation) int {
 }
 
 func compareParsedVersions(a, b parsedVersion) int {
+	if a.epoch != b.epoch {
+		if a.epoch < b.epoch {
+			return -1
+		}
+		return 1
+	}
 	maxLen := max(len(a.numbers), len(b.numbers))
 	for i := range maxLen {
 		var av, bv int64
@@ -135,6 +142,12 @@ func compareParsedVersions(a, b parsedVersion) int {
 	for i := range minTokens {
 		ta, tb := a.prerelease[i], b.prerelease[i]
 		if ta.isNum != tb.isNum {
+			if isDevPrereleaseToken(ta) {
+				return -1
+			}
+			if isDevPrereleaseToken(tb) {
+				return 1
+			}
 			if ta.isNum {
 				return -1
 			}
@@ -164,11 +177,21 @@ func compareParsedVersions(a, b parsedVersion) int {
 	}
 	if len(a.prerelease) != len(b.prerelease) {
 		if len(a.prerelease) < len(b.prerelease) {
+			if isDevPrereleaseToken(b.prerelease[len(a.prerelease)]) {
+				return 1
+			}
+			return -1
+		}
+		if isDevPrereleaseToken(a.prerelease[len(b.prerelease)]) {
 			return -1
 		}
 		return 1
 	}
 	return 0
+}
+
+func isDevPrereleaseToken(tok prereleaseToken) bool {
+	return !tok.isNum && (tok.text == "dev" || tok.text == "snapshot")
 }
 
 func prereleaseWordRank(word string) int {
@@ -181,9 +204,9 @@ func prereleaseWordRank(word string) int {
 		return -1
 	case "b", "beta":
 		return 0
-	case "c", "rc", "pre", "preview":
+	case "c", "rc", "cr", "pre", "preview":
 		return 1
-	case "post":
+	case "post", "sp":
 		return 2
 	default:
 		return 0
@@ -209,15 +232,23 @@ func parseVersionForSort(raw string) parsedVersion {
 		pre = trimmed[dash+1:]
 	}
 
-	// Handle PEP440 epoch (e.g. 1!2.0.0) by folding epoch as a leading segment.
-	epochPrefix := ""
-	if bang := strings.IndexByte(core, '!'); bang > 0 {
-		epochPrefix = core[:bang] + "."
+	// Handle PEP440 epoch (e.g. 1!1.0.0) as the highest precedence tier.
+	var epoch int64
+	if bang := strings.IndexByte(core, '!'); bang >= 0 {
+		if bang == 0 {
+			return parsedVersion{}
+		}
+		parsedEpoch, err := strconv.ParseInt(core[:bang], 10, 64)
+		if err != nil || parsedEpoch < 0 {
+			return parsedVersion{}
+		}
+		epoch = parsedEpoch
 		core = core[bang+1:]
 	}
 
-	// Split PEP440 suffixes attached directly to numeric core (e.g. 1.2.3rc1, 1.2.3a1, 1.2.3.post1, 1.2.3.dev0).
-	corePart, pepSuffix := splitPEPSuffix(epochPrefix + core)
+	// Split PEP440 suffixes and dotted Maven/release qualifiers (e.g. 1.2.3rc1,
+	// 1.0a1.dev0, 1.2.3.post1, 5.6.15.Final) from the numeric core.
+	corePart, pepSuffix := splitPEPSuffix(core)
 	if pepSuffix != "" && pre == "" {
 		pre = pepSuffix
 	} else if pepSuffix != "" {
@@ -244,10 +275,17 @@ func parseVersionForSort(raw string) parsedVersion {
 	var tokens []prereleaseToken
 	if pre != "" {
 		tokens = tokenizePrerelease(pre)
+		if len(tokens) > 0 && !tokens[0].isNum {
+			switch tokens[0].text {
+			case "final", "ga", "release":
+				tokens = tokens[1:]
+			}
+		}
 		stageRank = classifyStageRank(tokens)
 	}
 	return parsedVersion{
 		valid:      true,
+		epoch:      epoch,
 		numbers:    numbers,
 		stageRank:  stageRank,
 		prerelease: tokens,
@@ -255,19 +293,52 @@ func parseVersionForSort(raw string) parsedVersion {
 }
 
 func splitPEPSuffix(core string) (string, string) {
-	lower := strings.ToLower(core)
-	for _, marker := range []string{".post", ".dev", "post", "dev", "rc", "alpha", "beta", "a", "b", "c"} {
-		if idx := strings.Index(lower, marker); idx > 0 {
-			before := core[:idx]
-			if marker[0] == '.' && isDigitsOrDots(before) {
-				return before, core[idx+1:]
-			}
-			if isDigitsOrDots(before) {
-				return before, core[idx:]
-			}
+	if core == "" {
+		return "", ""
+	}
+	segments := strings.Split(core, ".")
+	for _, seg := range segments {
+		if seg == "" {
+			return core, ""
 		}
 	}
-	return core, ""
+	numericEnd := 0
+	for numericEnd < len(segments) && isAllDigitsASCII(segments[numericEnd]) {
+		numericEnd++
+	}
+	if numericEnd == len(segments) {
+		return core, ""
+	}
+	firstNonNum := segments[numericEnd]
+	digitPrefixLen := 0
+	for digitPrefixLen < len(firstNonNum) && firstNonNum[digitPrefixLen] >= '0' && firstNonNum[digitPrefixLen] <= '9' {
+		digitPrefixLen++
+	}
+	if digitPrefixLen > 0 {
+		coreParts := make([]string, 0, numericEnd+1)
+		coreParts = append(coreParts, segments[:numericEnd]...)
+		coreParts = append(coreParts, firstNonNum[:digitPrefixLen])
+		suffixParts := make([]string, 0, len(segments)-numericEnd)
+		suffixParts = append(suffixParts, firstNonNum[digitPrefixLen:])
+		suffixParts = append(suffixParts, segments[numericEnd+1:]...)
+		return strings.Join(coreParts, "."), strings.Join(suffixParts, ".")
+	}
+	if numericEnd == 0 {
+		return core, ""
+	}
+	return strings.Join(segments[:numericEnd], "."), strings.Join(segments[numericEnd:], ".")
+}
+
+func isAllDigitsASCII(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func isDigitsOrDots(s string) bool {
@@ -325,8 +396,10 @@ func classifyStageRank(tokens []prereleaseToken) int {
 	}
 	if !tokens[0].isNum {
 		switch tokens[0].text {
-		case "post":
+		case "post", "sp":
 			return 1
+		case "final", "ga", "release":
+			return 0
 		case "dev", "snapshot":
 			return -2
 		}

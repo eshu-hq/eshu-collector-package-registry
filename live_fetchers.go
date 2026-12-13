@@ -13,7 +13,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path"
 	"sort"
 	"strings"
 	"time"
@@ -49,10 +48,12 @@ func (p HTTPMetadataProvider) doRequest(
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	if strings.TrimSpace(target.BearerToken) != "" {
-		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(target.BearerToken))
-	} else if strings.TrimSpace(target.Username) != "" || target.Password != "" {
-		req.SetBasicAuth(strings.TrimSpace(target.Username), target.Password)
+	if shouldAttachCredentials(target, req.URL) {
+		if strings.TrimSpace(target.BearerToken) != "" {
+			req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(target.BearerToken))
+		} else if strings.TrimSpace(target.Username) != "" || target.Password != "" {
+			req.SetBasicAuth(strings.TrimSpace(target.Username), target.Password)
+		}
 	}
 
 	resp, err := p.httpClient().Do(req)
@@ -87,49 +88,20 @@ func (p HTTPMetadataProvider) doRequest(
 	}
 	payload, err := readBoundedMetadata(resp.Body)
 	if err != nil {
-		return nil, resp.StatusCode, resp.Header, err
+		if isMetadataTooLarge(err) {
+			return nil, resp.StatusCode, resp.Header, err
+		}
+		class := RegistryFailureRetryable
+		if errors.Is(err, context.Canceled) {
+			class = RegistryFailureCanceled
+		}
+		return nil, resp.StatusCode, resp.Header, RegistryFailure{
+			Class:     class,
+			Operation: "read_metadata",
+			Cause:     err,
+		}
 	}
 	return payload, resp.StatusCode, resp.Header, nil
-}
-
-func registryBaseURL(target FetchTarget, fallback string) string {
-	trimmed := strings.TrimRight(firstNonBlank(target.RegistryURL, target.Base.Registry), "/")
-	if trimmed == "" {
-		return fallback
-	}
-	if strings.HasPrefix(trimmed, "http://") || strings.HasPrefix(trimmed, "https://") {
-		return trimmed
-	}
-	return "https://" + trimmed
-}
-
-func targetVersionLimit(target FetchTarget) int {
-	if target.Base.VersionLimit > 0 {
-		return target.Base.VersionLimit
-	}
-	return defaultVersionLimit
-}
-
-func targetPackageLimit(target FetchTarget) int {
-	if target.Base.PackageLimit > 0 {
-		return target.Base.PackageLimit
-	}
-	return defaultPackageLimit
-}
-
-func escapeGoModulePath(module string) string {
-	var b strings.Builder
-	b.Grow(len(module))
-	for i := 0; i < len(module); i++ {
-		c := module[i]
-		if c >= 'A' && c <= 'Z' {
-			b.WriteByte('!')
-			b.WriteByte(c + ('a' - 'A'))
-			continue
-		}
-		b.WriteByte(c)
-	}
-	return b.String()
 }
 
 func (p HTTPMetadataProvider) fetchGoProxyMetadata(ctx context.Context, target FetchTarget) (MetadataDocument, error) {
@@ -157,25 +129,32 @@ func (p HTTPMetadataProvider) fetchGoProxyMetadata(ctx context.Context, target F
 		candidates = append(candidates, PackageVersionObservation{Version: ver})
 	}
 
+	var warnings []catalogWarningEntry
 	var latestInfo goModuleInfo
-	if latestBody, _, _, lErr := p.doRequest(ctx, target, http.MethodGet, baseURL+"/"+escaped+"/@latest", jsonMetadataAcceptHeader, "", nil); lErr == nil {
-		if err := json.Unmarshal(latestBody, &latestInfo); err == nil && strings.TrimSpace(latestInfo.Version) != "" {
-			lv := strings.TrimSpace(latestInfo.Version)
-			if !seen[lv] {
-				candidates = append(candidates, PackageVersionObservation{
-					Version:     lv,
-					PublishedAt: parseTimestamp(latestInfo.Time),
-					Pinned:      true,
-					IsLatestTag: true,
-				})
-				seen[lv] = true
-			} else {
-				for i := range candidates {
-					if candidates[i].Version == lv {
-						candidates[i].Pinned = true
-						candidates[i].IsLatestTag = true
-						candidates[i].PublishedAt = parseTimestamp(latestInfo.Time)
-					}
+	latestBody, _, _, lErr := p.doRequest(ctx, target, http.MethodGet, baseURL+"/"+escaped+"/@latest", jsonMetadataAcceptHeader, "", nil)
+	if lErr != nil {
+		if shouldAbortSecondaryFetch(ctx, lErr) {
+			return MetadataDocument{}, lErr
+		}
+		warnings = append(warnings, secondaryFetchWarning("gomod-latest:"+module, "go module @latest", lErr))
+	} else if err := json.Unmarshal(latestBody, &latestInfo); err != nil {
+		warnings = append(warnings, secondaryMalformedWarning("gomod-latest:"+module, "go module @latest"))
+	} else if strings.TrimSpace(latestInfo.Version) != "" {
+		lv := strings.TrimSpace(latestInfo.Version)
+		if !seen[lv] {
+			candidates = append(candidates, PackageVersionObservation{
+				Version:     lv,
+				PublishedAt: parseTimestamp(latestInfo.Time),
+				Pinned:      true,
+				IsLatestTag: true,
+			})
+			seen[lv] = true
+		} else {
+			for i := range candidates {
+				if candidates[i].Version == lv {
+					candidates[i].Pinned = true
+					candidates[i].IsLatestTag = true
+					candidates[i].PublishedAt = parseTimestamp(latestInfo.Time)
 				}
 			}
 		}
@@ -187,7 +166,7 @@ func (p HTTPMetadataProvider) fetchGoProxyMetadata(ctx context.Context, target F
 		selectedSet[item.Version] = true
 	}
 
-	bundle := goModuleProxyBundle{Module: module}
+	bundle := goModuleProxyBundle{Module: module, Warnings: warnings}
 	for _, item := range candidates {
 		ver := item.Version
 		if !selectedSet[ver] {
@@ -197,18 +176,33 @@ func (p HTTPMetadataProvider) fetchGoProxyMetadata(ctx context.Context, target F
 			continue
 		}
 		var info goModuleInfo
+		infoOK := false
 		infoBody, _, _, iErr := p.doRequest(ctx, target, http.MethodGet, baseURL+"/"+escaped+"/@v/"+url.PathEscape(ver)+".info", jsonMetadataAcceptHeader, "", nil)
-		if iErr == nil {
-			if err := json.Unmarshal(infoBody, &info); err != nil {
-				info = goModuleInfo{}
+		if iErr != nil {
+			if shouldAbortSecondaryFetch(ctx, iErr) {
+				return MetadataDocument{}, iErr
 			}
+			bundle.Warnings = append(bundle.Warnings, secondaryFetchWarning("gomod-info:"+ver, "go module .info", iErr))
+		} else if err := json.Unmarshal(infoBody, &info); err != nil {
+			info = goModuleInfo{}
+			bundle.Warnings = append(bundle.Warnings, secondaryMalformedWarning("gomod-info:"+ver, "go module .info"))
+		} else {
+			infoOK = true
 		}
 		if strings.TrimSpace(info.Version) == "" {
 			info.Version = ver
 		}
 		modText := ""
-		if modBody, _, _, mErr := p.doRequest(ctx, target, http.MethodGet, baseURL+"/"+escaped+"/@v/"+url.PathEscape(ver)+".mod", "text/plain, */*", "", nil); mErr == nil {
+		modOK := false
+		modBody, _, _, mErr := p.doRequest(ctx, target, http.MethodGet, baseURL+"/"+escaped+"/@v/"+url.PathEscape(ver)+".mod", "text/plain, */*", "", nil)
+		if mErr != nil {
+			if shouldAbortSecondaryFetch(ctx, mErr) {
+				return MetadataDocument{}, mErr
+			}
+			bundle.Warnings = append(bundle.Warnings, secondaryFetchWarning("gomod-mod:"+ver, "go module .mod", mErr))
+		} else {
 			modText = string(modBody)
+			modOK = true
 		}
 		bundle.Versions = append(bundle.Versions, goModuleVersionEntry{
 			Version:     ver,
@@ -217,7 +211,7 @@ func (p HTTPMetadataProvider) fetchGoProxyMetadata(ctx context.Context, target F
 			ZipURL:      baseURL + "/" + escaped + "/@v/" + url.PathEscape(ver) + ".zip",
 			Pinned:      item.Pinned,
 			IsLatestTag: item.IsLatestTag,
-			Fetched:     true,
+			Fetched:     infoOK && modOK,
 		})
 	}
 	encoded, err := json.Marshal(bundle)
@@ -304,6 +298,10 @@ func (p HTTPMetadataProvider) fetchMavenMetadata(ctx context.Context, target Fet
 		pomURL := artifactBase + "/" + url.PathEscape(item.Version) + "/" + url.PathEscape(artifactID+"-"+item.Version+".pom")
 		pomBody, _, _, pomErr := p.doRequest(ctx, target, http.MethodGet, pomURL, xmlMetadataAcceptHeader, "", nil)
 		if pomErr != nil {
+			if shouldAbortSecondaryFetch(ctx, pomErr) {
+				return MetadataDocument{}, pomErr
+			}
+			bundle.Warnings = append(bundle.Warnings, secondaryFetchWarning("maven-pom:"+item.Version, "maven pom", pomErr))
 			continue
 		}
 		bundle.POMs = append(bundle.POMs, mavenPOMEntry{
@@ -404,12 +402,19 @@ func (p HTTPMetadataProvider) fetchNuGetMetadata(ctx context.Context, target Fet
 		items := page.Items
 		if len(items) == 0 && strings.TrimSpace(page.ID) != "" {
 			pageBody, _, _, pageErr := p.doRequest(ctx, target, http.MethodGet, page.ID, jsonMetadataAcceptHeader, "", nil)
-			if pageErr == nil {
-				var subPage nugetRegistrationPage
-				if err := json.Unmarshal(pageBody, &subPage); err == nil {
-					items = subPage.Items
+			if pageErr != nil {
+				if shouldAbortSecondaryFetch(ctx, pageErr) {
+					return MetadataDocument{}, pageErr
 				}
+				bundle.Warnings = append(bundle.Warnings, secondaryFetchWarning(fmt.Sprintf("nuget-page:%d", i), "nuget registration page", pageErr))
+				continue
 			}
+			var subPage nugetRegistrationPage
+			if err := json.Unmarshal(pageBody, &subPage); err != nil {
+				bundle.Warnings = append(bundle.Warnings, secondaryMalformedWarning(fmt.Sprintf("nuget-page:%d", i), "nuget registration page"))
+				continue
+			}
+			items = subPage.Items
 		}
 		for _, leaf := range items {
 			if strings.TrimSpace(leaf.CatalogEntry.Version) != "" {
@@ -434,34 +439,4 @@ func (p HTTPMetadataProvider) fetchNuGetMetadata(ctx context.Context, target Fet
 		DocumentType: string(EcosystemNuGet),
 		ObservedAt:   startedAt,
 	}, nil
-}
-
-func findNuGetRegistrationsBase(resources []nugetServiceResource) string {
-	for _, preferred := range []string{
-		"RegistrationsBaseUrl/3.6.0",
-		"RegistrationsBaseUrl/3.4.0",
-		"RegistrationsBaseUrl/3.0.0",
-		"RegistrationsBaseUrl",
-	} {
-		for _, res := range resources {
-			if res.Type == preferred && strings.TrimSpace(res.ID) != "" {
-				return strings.TrimSpace(res.ID)
-			}
-		}
-	}
-	for _, res := range resources {
-		if strings.HasPrefix(res.Type, "RegistrationsBaseUrl") && strings.TrimSpace(res.ID) != "" {
-			return strings.TrimSpace(res.ID)
-		}
-	}
-	return ""
-}
-
-func pathJoinURL(baseURL, suffix string) string {
-	parsed, err := url.Parse(strings.TrimRight(baseURL, "/"))
-	if err != nil {
-		return strings.TrimRight(baseURL, "/") + "/" + strings.TrimLeft(suffix, "/")
-	}
-	parsed.Path = path.Join(parsed.Path, suffix)
-	return parsed.String()
 }

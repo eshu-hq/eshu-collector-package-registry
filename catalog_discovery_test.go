@@ -231,10 +231,19 @@ func TestGitHubPackagesCatalogDiscoveryAndHostMintedAuth(t *testing.T) {
 			},
 		},
 	})
-	if resUser.State != sdk.ResultComplete {
-		t.Fatalf("user catalog State=%q, want complete", resUser.State)
+	if resUser.State != sdk.ResultPartial {
+		t.Fatalf("user catalog State=%q, want partial when versions endpoint returns 404", resUser.State)
 	}
 	assertFactsDecodeAll(t, resUser.Facts)
+	hasUserWarning := false
+	for _, fact := range resUser.Facts {
+		if fact.Kind == FactKindWarning {
+			hasUserWarning = true
+		}
+	}
+	if !hasUserWarning {
+		t.Fatal("user catalog 404 versions must emit a warning fact")
+	}
 
 	// Auth failure check: bad token -> terminal auth denied without leak
 	res403 := handler.Handle(context.Background(), Request{

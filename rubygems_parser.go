@@ -32,6 +32,7 @@ func ParseRubyGemsPackageMetadata(ctx MetadataParserContext, document []byte) (P
 	latestVersion := strings.TrimSpace(gemDoc.Gem.Version)
 	parsed := ParsedMetadata{
 		Packages: []PackageObservation{pkgObs},
+		Warnings: bundleWarningsToObservations(ctx, &identity, gemDoc.Warnings),
 	}
 
 	seenVersions := make(map[string]bool, len(gemDoc.Versions))
@@ -103,6 +104,7 @@ func decodeRubyGemsDocument(document []byte) (rubyGemsBundle, error) {
 type rubyGemsBundle struct {
 	Gem      rubyGemMetadata       `json:"gem"`
 	Versions []rubyGemVersionEntry `json:"versions"`
+	Warnings []catalogWarningEntry `json:"warnings,omitempty"`
 }
 
 type rubyGemMetadata struct {

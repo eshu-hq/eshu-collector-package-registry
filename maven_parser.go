@@ -55,12 +55,13 @@ func ParseMavenPackageMetadata(ctx MetadataParserContext, document []byte) (Pars
 }
 
 type mavenLiveBundle struct {
-	GroupID    string          `json:"group_id"`
-	ArtifactID string          `json:"artifact_id"`
-	Latest     string          `json:"latest"`
-	Release    string          `json:"release"`
-	Versions   []string        `json:"versions"`
-	POMs       []mavenPOMEntry `json:"poms"`
+	GroupID    string                `json:"group_id"`
+	ArtifactID string                `json:"artifact_id"`
+	Latest     string                `json:"latest"`
+	Release    string                `json:"release"`
+	Versions   []string              `json:"versions"`
+	POMs       []mavenPOMEntry       `json:"poms"`
+	Warnings   []catalogWarningEntry `json:"warnings,omitempty"`
 }
 
 type mavenPOMEntry struct {
@@ -86,6 +87,7 @@ func parseMavenBundleMetadata(ctx MetadataParserContext, document []byte) (Parse
 	}
 	parsed := ParsedMetadata{
 		Packages: []PackageObservation{packageObservation(ctx, identity)},
+		Warnings: bundleWarningsToObservations(ctx, &identity, bundle.Warnings),
 	}
 	pomByVersion := make(map[string]mavenProject, len(bundle.POMs))
 	for _, entry := range bundle.POMs {

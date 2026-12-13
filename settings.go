@@ -301,11 +301,19 @@ func mapTarget(target targetJSON, getenv func(string) string) (FetchTarget, erro
 		}
 		return FetchTarget{}, configErrorf("ecosystem is unsupported")
 	}
+	provider := strings.TrimSpace(target.Provider)
+	if isGitHubPackagesDiscovery(discoveryMode, provider) && githubPackagesType(ecosystem) == "" {
+		return FetchTarget{}, configErrorf("github_packages discovery does not support configured ecosystem")
+	}
+	metadataURL := strings.TrimRight(strings.TrimSpace(target.MetadataURL), "/")
+	if (discoveryMode == "" || discoveryMode == DiscoveryModePackage) && metadataURL == "" && len(compactPackageList(target.Packages)) > 1 {
+		return FetchTarget{}, configErrorf("native single-package target accepts at most one entry in packages")
+	}
 	apiURL := strings.TrimRight(strings.TrimSpace(firstNonBlank(target.APIURL, target.CatalogURL)), "/")
 	registryURL := strings.TrimRight(strings.TrimSpace(target.Registry), "/")
 	return FetchTarget{
 		Base: TargetConfig{
-			Provider:     strings.TrimSpace(target.Provider),
+			Provider:     provider,
 			Ecosystem:    ecosystem,
 			Registry:     registryURL,
 			ScopeID:      strings.TrimSpace(target.ScopeID),
@@ -316,7 +324,7 @@ func mapTarget(target targetJSON, getenv func(string) string) (FetchTarget, erro
 			Visibility:   visibility,
 			SourceURI:    strings.TrimSpace(firstNonBlank(target.SourceURI, target.MetadataURL, apiURL)),
 		},
-		MetadataURL:    strings.TrimRight(strings.TrimSpace(target.MetadataURL), "/"),
+		MetadataURL:    metadataURL,
 		APIURL:         apiURL,
 		RegistryURL:    registryURL,
 		DocumentFormat: documentFormat,
@@ -328,6 +336,17 @@ func mapTarget(target targetJSON, getenv func(string) string) (FetchTarget, erro
 		Password:       getenv(strings.TrimSpace(target.PasswordEnv)),
 		BearerToken:    getenv(strings.TrimSpace(target.BearerTokenEnv)),
 	}, nil
+}
+
+func isGitHubPackagesDiscovery(discoveryMode, provider string) bool {
+	if discoveryMode == DiscoveryModeGitHubPackages {
+		return true
+	}
+	if discoveryMode == DiscoveryModeCatalog {
+		p := strings.ToLower(strings.TrimSpace(provider))
+		return p == "github_packages" || p == "github"
+	}
+	return false
 }
 
 func isSupportedDiscoveryMode(mode string) bool {

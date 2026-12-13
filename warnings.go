@@ -15,6 +15,7 @@ const (
 	warningCodeUnsupportedMetadataSource = "unsupported_metadata_source"
 	warningCodeMalformedMetadata         = "malformed_metadata"
 	warningCodeCredentialsMissing        = "credentials_missing"
+	warningCodeSecondaryFetchFailed      = "secondary_fetch_failed"
 )
 
 // prefetchWarningFact short-circuits before any fetch: a private-visibility

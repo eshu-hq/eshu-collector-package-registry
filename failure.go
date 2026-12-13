@@ -48,6 +48,10 @@ type Failure struct {
 // document that cannot become facts is terminal invalid evidence; anything
 // else is a terminal failure with a named registry class.
 func classifyFailure(err error) Failure {
+	var cfgErr ConfigError
+	if errors.As(err, &cfgErr) {
+		return Failure{Class: cfgErr.FailureClass(), Terminal: true}
+	}
 	var invalid InvalidEvidenceError
 	if errors.As(err, &invalid) {
 		return Failure{Class: FailureInvalidEvidence, Operation: invalid.Operation, Terminal: true}

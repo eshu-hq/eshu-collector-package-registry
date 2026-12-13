@@ -42,11 +42,11 @@ func (p HTTPMetadataProvider) fetchGitHubPackagesCatalog(ctx context.Context, ta
 	pkgLimit := targetPackageLimit(target)
 	verLimit := targetVersionLimit(target)
 	packageType := githubPackagesType(target.Base.Ecosystem)
-
-	firstURL := apiBase + "/" + ownerSegment + "/" + url.PathEscape(owner) + "/packages?per_page=100"
-	if packageType != "" {
-		firstURL += "&package_type=" + url.QueryEscape(packageType)
+	if packageType == "" {
+		return MetadataDocument{}, configErrorf("github_packages discovery does not support configured ecosystem")
 	}
+
+	firstURL := apiBase + "/" + ownerSegment + "/" + url.PathEscape(owner) + "/packages?per_page=100&package_type=" + url.QueryEscape(packageType)
 
 	packages, truncatedPackages, err := p.fetchGitHubPackageList(ctx, target, firstURL, pkgLimit)
 	if err != nil {
@@ -76,31 +76,30 @@ func (p HTTPMetadataProvider) fetchGitHubPackagesCatalog(ctx context.Context, ta
 			continue
 		}
 		effType := firstNonBlank(pkg.PackageType, packageType, "npm")
+		effEco := githubPackageEcosystem(effType, target.Base.Ecosystem)
+		entry := catalogPackageEntry{
+			Name:       githubPackageName(effEco, owner, pkgName),
+			Namespace:  githubPackageNamespace(effEco, owner),
+			Ecosystem:  string(effEco),
+			Visibility: pkg.Visibility,
+		}
 		versURL := apiBase + "/" + ownerSegment + "/" + url.PathEscape(owner) +
 			"/packages/" + url.PathEscape(effType) + "/" + url.PathEscape(pkgName) +
 			fmt.Sprintf("/versions?per_page=%d", min(100, verLimit+1))
 		verBody, _, _, err := p.doRequest(ctx, target, http.MethodGet, versURL, jsonMetadataAcceptHeader, "", nil)
 		if err != nil {
-			if isAuthOrRateFailure(err) {
+			if shouldAbortSecondaryFetch(ctx, err) {
 				return MetadataDocument{}, err
 			}
-			bundle.Packages = append(bundle.Packages, catalogPackageEntry{
-				Name:       pkgName,
-				Namespace:  githubPackageNamespace(target.Base.Ecosystem, owner),
-				Ecosystem:  string(githubPackageEcosystem(effType, target.Base.Ecosystem)),
-				Visibility: pkg.Visibility,
-			})
+			bundle.Warnings = append(bundle.Warnings, secondaryFetchWarning("github-versions:"+pkgName, "github packages versions", err))
+			bundle.Packages = append(bundle.Packages, entry)
 			continue
 		}
 		var rawVersions []githubPackageVersion
 		if err := json.Unmarshal(verBody, &rawVersions); err != nil {
+			bundle.Warnings = append(bundle.Warnings, secondaryMalformedWarning("github-versions:"+pkgName, "github packages versions"))
+			bundle.Packages = append(bundle.Packages, entry)
 			continue
-		}
-		entry := catalogPackageEntry{
-			Name:       pkgName,
-			Namespace:  githubPackageNamespace(target.Base.Ecosystem, owner),
-			Ecosystem:  string(githubPackageEcosystem(effType, target.Base.Ecosystem)),
-			Visibility: pkg.Visibility,
 		}
 		for _, rv := range rawVersions {
 			if strings.TrimSpace(rv.Name) == "" {
@@ -209,6 +208,15 @@ func githubPackageEcosystem(pkgType string, fallback Ecosystem) Ecosystem {
 		return eco
 	}
 	return fallback
+}
+
+func githubPackageName(eco Ecosystem, owner, pkgName string) string {
+	trimmedName := strings.TrimSpace(pkgName)
+	trimmedOwner := strings.TrimSpace(owner)
+	if eco == EcosystemNPM && trimmedName != "" && trimmedOwner != "" && !strings.HasPrefix(trimmedName, "@") {
+		return "@" + trimmedOwner + "/" + trimmedName
+	}
+	return trimmedName
 }
 
 func githubPackageNamespace(eco Ecosystem, owner string) string {

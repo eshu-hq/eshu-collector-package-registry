@@ -29,6 +29,7 @@ func ParseGoModuleProxyMetadata(ctx MetadataParserContext, document []byte) (Par
 	identity := PackageIdentity{Ecosystem: EcosystemGoModule, Registry: ctx.Registry, RawName: module}
 	parsed := ParsedMetadata{
 		Packages: []PackageObservation{packageObservation(ctx, identity)},
+		Warnings: bundleWarningsToObservations(ctx, &identity, bundle.Warnings),
 	}
 	if len(bundle.Versions) > 0 {
 		for _, entry := range bundle.Versions {
@@ -77,6 +78,7 @@ type goModuleProxyBundle struct {
 	ZipURL   string                 `json:"zip_url"`
 	Sum      string                 `json:"sum"`
 	Versions []goModuleVersionEntry `json:"versions,omitempty"`
+	Warnings []catalogWarningEntry  `json:"warnings,omitempty"`
 }
 
 type goModuleVersionEntry struct {

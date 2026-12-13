@@ -29,7 +29,9 @@ func ParseCargoPackageMetadata(ctx MetadataParserContext, document []byte) (Pars
 	pkgObs := packageObservation(ctx, identity)
 	newestVer := strings.TrimSpace(crateDoc.Crate.MaxVersion)
 
-	parsed := ParsedMetadata{}
+	parsed := ParsedMetadata{
+		Warnings: bundleWarningsToObservations(ctx, &identity, crateDoc.Warnings),
+	}
 	for _, entry := range crateDoc.Versions {
 		ver := strings.TrimSpace(entry.Num)
 		if ver == "" {
@@ -101,6 +103,7 @@ type cargoCrateDocument struct {
 	Crate               cargoCrateMetadata                `json:"crate"`
 	Versions            []cargoVersionMetadata            `json:"versions"`
 	VersionDependencies map[string][]cargoDependencyEntry `json:"version_dependencies"`
+	Warnings            []catalogWarningEntry             `json:"warnings,omitempty"`
 }
 
 type cargoCrateMetadata struct {

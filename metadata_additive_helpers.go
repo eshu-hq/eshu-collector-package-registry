@@ -97,10 +97,10 @@ func npmAttestationsPresent(dist npmDist) *bool {
 }
 
 func extractPyPILicenses(info pypiInfo) []string {
-	if expr := strings.TrimSpace(info.LicenseExpression); expr != "" && !strings.ContainsAny(expr, "\r\n") && len(expr) <= 128 {
+	if expr := strings.TrimSpace(sanitizeText(info.LicenseExpression)); expr != "" && !strings.ContainsAny(expr, "\r\n") && len(expr) <= 128 {
 		return []string{expr}
 	}
-	if lic := strings.TrimSpace(info.License); lic != "" && !strings.ContainsAny(lic, "\r\n") && len(lic) <= 128 {
+	if lic := strings.TrimSpace(sanitizeText(info.License)); lic != "" && !strings.ContainsAny(lic, "\r\n") && len(lic) <= 128 {
 		return []string{lic}
 	}
 	return nil

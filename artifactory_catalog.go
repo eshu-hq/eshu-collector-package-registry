@@ -25,6 +25,13 @@ type artifactoryRepoResponse struct {
 
 type artifactoryAQLResponse struct {
 	Results []artifactoryAQLItem `json:"results"`
+	Range   *artifactoryAQLRange `json:"range,omitempty"`
+}
+
+type artifactoryAQLRange struct {
+	StartPos int `json:"start_pos"`
+	EndPos   int `json:"end_pos"`
+	Total    int `json:"total"`
 }
 
 type artifactoryAQLItem struct {
@@ -67,18 +74,25 @@ func (p HTTPMetadataProvider) fetchArtifactoryCatalog(ctx context.Context, targe
 		Repository: repo,
 		Ecosystem:  string(target.Base.Ecosystem),
 	}
+	var extraWarnings []catalogWarningEntry
 	repoURL := apiBase + "/api/repositories/" + url.PathEscape(repo)
-	if repoBody, _, _, err := p.doRequest(ctx, target, http.MethodGet, repoURL, jsonMetadataAcceptHeader, "", nil); err == nil {
+	repoBody, _, _, err := p.doRequest(ctx, target, http.MethodGet, repoURL, jsonMetadataAcceptHeader, "", nil)
+	if err != nil {
+		if shouldAbortSecondaryFetch(ctx, err) {
+			return MetadataDocument{}, err
+		}
+		extraWarnings = append(extraWarnings, secondaryFetchWarning("artifactory-repo:"+repo, "artifactory repository metadata", err))
+	} else {
 		var repoInfo artifactoryRepoResponse
-		if json.Unmarshal(repoBody, &repoInfo) == nil {
+		if err := json.Unmarshal(repoBody, &repoInfo); err != nil {
+			extraWarnings = append(extraWarnings, secondaryMalformedWarning("artifactory-repo:"+repo, "artifactory repository metadata"))
+		} else {
 			hosting.RepositoryType = strings.TrimSpace(repoInfo.RClass)
 			hosting.UpstreamURL = sanitizeURL(repoInfo.URL)
 			if eco := normalizeArtifactoryPackageType(repoInfo.PackageType); eco != "" {
 				hosting.Ecosystem = string(eco)
 			}
 		}
-	} else if isAuthOrRateFailure(err) {
-		return MetadataDocument{}, err
 	}
 
 	pkgLimit := targetPackageLimit(target)
@@ -102,7 +116,7 @@ func (p HTTPMetadataProvider) fetchArtifactoryCatalog(ctx context.Context, targe
 	} else {
 		aqlURL := apiBase + "/api/search/aql"
 		sourceURI = aqlURL
-		query := fmt.Sprintf(`items.find({"repo":"%s"}).sort({"$desc":["modified"]}).limit(%d)`, escapeAQLString(repo), maxItems)
+		query := fmt.Sprintf(`items.find({"repo":"%s"}).sort({"$desc":["modified"]}).limit(%d)`, escapeAQLString(repo), maxItems+1)
 		body, _, _, err := p.doRequest(ctx, target, http.MethodPost, aqlURL, jsonMetadataAcceptHeader, "text/plain", []byte(query))
 		if err != nil {
 			return MetadataDocument{}, err
@@ -112,9 +126,26 @@ func (p HTTPMetadataProvider) fetchArtifactoryCatalog(ctx context.Context, targe
 			return MetadataDocument{}, fmt.Errorf("parse artifactory AQL response: %w", err)
 		}
 		items = aqlResp.Results
+		aqlTruncated := false
+		if len(items) > maxItems {
+			items = items[:maxItems]
+			aqlTruncated = true
+		}
+		if aqlResp.Range != nil && aqlResp.Range.Total > len(items) {
+			aqlTruncated = true
+		}
+		if aqlTruncated {
+			extraWarnings = append(extraWarnings, catalogWarningEntry{
+				WarningKey:  "aql-limit:" + hosting.Repository,
+				WarningCode: "package_limit_truncated",
+				Severity:    "warning",
+				Message:     fmt.Sprintf("artifactory AQL query truncated results at %d items; additional packages or versions may exist", len(items)),
+			})
+		}
 	}
 
 	bundle := buildArtifactoryCatalogBundle(target, apiBase, hosting, items, pkgLimit)
+	bundle.Warnings = append(bundle.Warnings, extraWarnings...)
 	encoded, err := json.Marshal(bundle)
 	if err != nil {
 		return MetadataDocument{}, fmt.Errorf("encode artifactory catalog bundle: %w", err)
@@ -271,8 +302,22 @@ func buildArtifactoryCatalogBundle(
 	return bundle
 }
 
+func isArtifactorySidecarFile(lowerName string) bool {
+	for _, suffix := range []string{".sha1", ".sha256", ".sha512", ".md5", ".asc"} {
+		if strings.HasSuffix(lowerName, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 func parseArtifactoryArtifactCoords(ecosystem Ecosystem, itemPath, fileName string) (name, namespace, version string) {
-	base := strings.TrimSuffix(strings.TrimSpace(fileName), ".tgz")
+	trimmedName := strings.TrimSpace(fileName)
+	lowerName := strings.ToLower(trimmedName)
+	if trimmedName == "" || isArtifactorySidecarFile(lowerName) {
+		return "", "", ""
+	}
+	base := strings.TrimSuffix(trimmedName, ".tgz")
 	base = strings.TrimSuffix(base, ".tar.gz")
 	base = strings.TrimSuffix(base, ".whl")
 	base = strings.TrimSuffix(base, ".zip")
@@ -289,13 +334,28 @@ func parseArtifactoryArtifactCoords(ecosystem Ecosystem, itemPath, fileName stri
 
 	switch ecosystem {
 	case EcosystemMaven:
-		// Standard Maven layout: group/segments/artifact/version/artifact-version.jar
-		if len(parts) >= 3 {
-			ver := parts[len(parts)-1]
-			art := parts[len(parts)-2]
-			ns := strings.Join(parts[:len(parts)-2], ".")
-			return art, ns, ver
+		if strings.HasPrefix(lowerName, "maven-metadata") && strings.HasSuffix(lowerName, ".xml") {
+			return "", "", ""
 		}
+		// Standard Maven layout: group/segments/artifact/version/artifact-version.jar
+		if len(parts) < 3 {
+			return "", "", ""
+		}
+		ver := parts[len(parts)-1]
+		art := parts[len(parts)-2]
+		ns := strings.Join(parts[:len(parts)-2], ".")
+		if art == "" || ver == "" || ns == "" {
+			return "", "", ""
+		}
+		prefix := art + "-" + ver
+		if !strings.HasPrefix(trimmedName, prefix) || len(trimmedName) <= len(prefix) {
+			return "", "", ""
+		}
+		next := trimmedName[len(prefix)]
+		if next != '.' && next != '-' {
+			return "", "", ""
+		}
+		return art, ns, ver
 	case EcosystemNPM:
 		// Standard Artifactory npm layout: @scope/pkg/-/pkg-1.0.0.tgz OR pkg/-/pkg-1.0.0.tgz
 		if len(parts) >= 2 && parts[len(parts)-1] == "-" {

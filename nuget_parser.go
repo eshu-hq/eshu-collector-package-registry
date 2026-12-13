@@ -57,9 +57,10 @@ func ParseNuGetPackageMetadata(ctx MetadataParserContext, document []byte) (Pars
 }
 
 type nugetV3Bundle struct {
-	ID      string                `json:"id"`
-	Entries []nugetV3CatalogEntry `json:"entries"`
-	Stubs   []string              `json:"stub_versions,omitempty"`
+	ID       string                `json:"id"`
+	Entries  []nugetV3CatalogEntry `json:"entries"`
+	Stubs    []string              `json:"stub_versions,omitempty"`
+	Warnings []catalogWarningEntry `json:"warnings,omitempty"`
 }
 
 type nugetV3CatalogEntry struct {
@@ -99,7 +100,9 @@ func parseNuGetBundleMetadata(ctx MetadataParserContext, document []byte) (Parse
 
 	identity := PackageIdentity{Ecosystem: EcosystemNuGet, Registry: ctx.Registry, RawName: name}
 	pkgObs := packageObservation(ctx, identity)
-	parsed := ParsedMetadata{}
+	parsed := ParsedMetadata{
+		Warnings: bundleWarningsToObservations(ctx, &identity, bundle.Warnings),
+	}
 	seen := map[string]bool{}
 	for _, entry := range bundle.Entries {
 		ver := strings.TrimSpace(entry.Version)
