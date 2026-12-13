@@ -84,6 +84,10 @@ func normalizeArtifactoryPackageType(packageType string) Ecosystem {
 		return EcosystemMaven
 	case "nuget":
 		return EcosystemNuGet
+	case "rubygems", "gems":
+		return EcosystemRubyGems
+	case "cargo", "crates":
+		return EcosystemCargo
 	case "generic":
 		return EcosystemGeneric
 	default:

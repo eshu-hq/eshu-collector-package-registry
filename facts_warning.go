@@ -33,17 +33,9 @@ func NewWarningEnvelope(observation WarningObservation, sourceSystem string) (sd
 		return sdk.Fact{}, fmt.Errorf("warning code must not be blank")
 	}
 
-	payload := map[string]any{
-		"collector_instance_id": observation.CollectorInstanceID,
-		"warning_key":           warningKey,
-		"warning_code":          warningCode,
-		"severity":              strings.TrimSpace(observation.Severity),
-		"message":               sanitizeText(observation.Message),
-		"correlation_anchors":   correlationAnchors(observation.ScopeID),
-	}
-	if ecosystem := strings.TrimSpace(string(observation.Ecosystem)); ecosystem != "" {
-		payload["ecosystem"] = ecosystem
-	}
+	ecosystem := strings.TrimSpace(string(observation.Ecosystem))
+	var registryValue, packageIDValue, versionValue, versionIDValue string
+	anchors := correlationAnchors(observation.ScopeID)
 	stableIdentity := map[string]any{
 		"scope_id":     observation.ScopeID,
 		"warning_code": warningCode,
@@ -54,36 +46,32 @@ func NewWarningEnvelope(observation WarningObservation, sourceSystem string) (sd
 		if err != nil {
 			return sdk.Fact{}, err
 		}
-		version := strings.TrimSpace(observation.Version)
-		versionID := ""
-		if version != "" {
-			versionID = normalized.PackageID + "@" + version
+		versionValue = strings.TrimSpace(observation.Version)
+		if versionValue != "" {
+			versionIDValue = normalized.PackageID + "@" + versionValue
 		}
-		payload["ecosystem"] = string(normalized.Ecosystem)
-		payload["registry"] = normalized.Registry
-		payload["package_id"] = normalized.PackageID
-		payload["version"] = version
-		payload["version_id"] = versionID
-		payload["correlation_anchors"] = correlationAnchors(observation.ScopeID, normalized.PackageID, versionID)
+		ecosystem = string(normalized.Ecosystem)
+		registryValue = normalized.Registry
+		packageIDValue = normalized.PackageID
+		anchors = correlationAnchors(observation.ScopeID, normalized.PackageID, versionIDValue)
 		stableIdentity["package_id"] = normalized.PackageID
-		stableIdentity["version"] = version
+		stableIdentity["version"] = versionValue
 	}
-	if err := mergeContractPayload(payload, func() (map[string]any, error) {
-		return factschema.EncodePackageRegistryWarning(packageregistryv1.Warning{
-			WarningKey:          warningKey,
-			WarningCode:         warningCode,
-			Severity:            optionalStringPtr(observation.Severity),
-			Message:             optionalStringPtr(sanitizeText(observation.Message)),
-			Ecosystem:           optionalStringPtr(payloadString(payload, "ecosystem")),
-			Registry:            optionalStringPtr(payloadString(payload, "registry")),
-			PackageID:           optionalStringPtr(payloadString(payload, "package_id")),
-			Version:             optionalStringPtr(payloadString(payload, "version")),
-			VersionID:           optionalStringPtr(payloadString(payload, "version_id")),
-			CollectorInstanceID: stringPtr(observation.CollectorInstanceID),
-			CorrelationAnchors:  payloadStringSlice(payload, "correlation_anchors"),
-		})
-	}); err != nil {
-		return sdk.Fact{}, err
+	payload, err := factschema.EncodePackageRegistryWarning(packageregistryv1.Warning{
+		WarningKey:          warningKey,
+		WarningCode:         warningCode,
+		Severity:            optionalStringPtr(observation.Severity),
+		Message:             optionalStringPtr(sanitizeText(observation.Message)),
+		Ecosystem:           optionalStringPtr(ecosystem),
+		Registry:            optionalStringPtr(registryValue),
+		PackageID:           optionalStringPtr(packageIDValue),
+		Version:             optionalStringPtr(versionValue),
+		VersionID:           optionalStringPtr(versionIDValue),
+		CollectorInstanceID: stringPtr(observation.CollectorInstanceID),
+		CorrelationAnchors:  anchors,
+	})
+	if err != nil {
+		return sdk.Fact{}, fmt.Errorf("encode warning payload: %w", err)
 	}
 
 	stableFactKey := stableid.StableID(FactKindWarning, stableIdentity)
@@ -98,7 +86,7 @@ func NewWarningEnvelope(observation WarningObservation, sourceSystem string) (sd
 		sourceSystem:        sourceSystem,
 		sourceURI:           observation.SourceURI,
 		sourceRecordID:      warningKey,
-		registry:            payloadString(payload, "registry"),
+		registry:            registryValue,
 		payload:             payload,
 	}), nil
 }

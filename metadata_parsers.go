@@ -25,13 +25,32 @@ func ParseNPMPackumentMetadata(ctx MetadataParserContext, document []byte) (Pars
 	}
 
 	identity := PackageIdentity{Ecosystem: EcosystemNPM, Registry: ctx.Registry, RawName: name}
-	parsed := ParsedMetadata{
-		Packages: []PackageObservation{packageObservation(ctx, identity)},
-	}
+	pkgObs := packageObservation(ctx, identity)
+	pkgObs.Licenses = extractNPMLicenses(packument.License, packument.Licenses)
+	pkgObs.Maintainers = extractNPMMaintainers(packument.Maintainers)
+
+	distTagPinned, latestVersion := npmDistTagVersions(packument.DistTags)
+	parsed := ParsedMetadata{}
 	for _, version := range sortedMapKeys(packument.Versions) {
 		entry := packument.Versions[version]
 		versionObservation := versionObservation(ctx, identity, version)
+		versionObservation.PublishedAt = parseTimestamp(packument.Time[version])
 		versionObservation.Deprecated = entry.deprecated()
+		versionObservation.Licenses = extractNPMLicenses(entry.License, entry.Licenses)
+		versionObservation.AttestationsPresent = npmAttestationsPresent(entry.Dist)
+		if distTagPinned[version] {
+			versionObservation.Pinned = true
+		}
+		if latestVersion != "" && version == latestVersion {
+			versionObservation.IsLatestTag = true
+			versionObservation.Pinned = true
+		}
+		if len(pkgObs.Licenses) == 0 && (version == latestVersion || latestVersion == "") && len(versionObservation.Licenses) > 0 {
+			pkgObs.Licenses = cloneSanitizedStrings(versionObservation.Licenses)
+		}
+		if len(pkgObs.Maintainers) == 0 && (version == latestVersion || latestVersion == "") {
+			pkgObs.Maintainers = extractNPMMaintainers(entry.Maintainers)
+		}
 		if entry.Dist.Tarball != "" {
 			versionObservation.ArtifactURLs = []string{sanitizeURL(entry.Dist.Tarball)}
 			versionObservation.Checksums = npmChecksums(entry.Dist)
@@ -51,6 +70,8 @@ func ParseNPMPackumentMetadata(ctx MetadataParserContext, document []byte) (Pars
 		parsed.Dependencies = append(parsed.Dependencies, npmDependencies(ctx, identity, version, entry)...)
 		parsed.SourceHints = append(parsed.SourceHints, npmSourceHints(ctx, identity, version, entry)...)
 	}
+	sortVersionObservationsDesc(parsed.Versions)
+	parsed.Packages = []PackageObservation{pkgObs}
 	return parsed, nil
 }
 
@@ -70,12 +91,22 @@ func ParsePyPIProjectMetadata(ctx MetadataParserContext, document []byte) (Parse
 	}
 
 	identity := PackageIdentity{Ecosystem: EcosystemPyPI, Registry: ctx.Registry, RawName: name}
+	pkgObs := packageObservation(ctx, identity)
+	pkgObs.Licenses = extractPyPILicenses(project.Info)
 	parsed := ParsedMetadata{
-		Packages: []PackageObservation{packageObservation(ctx, identity)},
+		Packages: []PackageObservation{pkgObs},
 	}
+	infoVersion := strings.TrimSpace(project.Info.Version)
+	sawInfoVersion := false
 	for _, version := range sortedMapKeys(project.Releases) {
 		files := project.Releases[version]
 		versionObservation := versionObservation(ctx, identity, version)
+		if infoVersion != "" && version == infoVersion {
+			versionObservation.Pinned = true
+			versionObservation.IsLatestTag = true
+			versionObservation.Licenses = cloneSanitizedStrings(pkgObs.Licenses)
+			sawInfoVersion = true
+		}
 		for _, file := range files {
 			artifactURL := sanitizeURL(file.URL)
 			if artifactURL != "" {
@@ -101,12 +132,21 @@ func ParsePyPIProjectMetadata(ctx MetadataParserContext, document []byte) (Parse
 		}
 		parsed.Versions = append(parsed.Versions, versionObservation)
 	}
-	if len(parsed.Versions) == 0 && strings.TrimSpace(project.Info.Version) != "" {
-		parsed.Versions = append(parsed.Versions, versionObservation(ctx, identity, project.Info.Version))
+	if infoVersion != "" && !sawInfoVersion {
+		vo := versionObservation(ctx, identity, infoVersion)
+		vo.Pinned = true
+		vo.IsLatestTag = true
+		vo.Licenses = cloneSanitizedStrings(pkgObs.Licenses)
+		parsed.Versions = append(parsed.Versions, vo)
 	}
-	dependencyVersion := firstParsedVersion(parsed.Versions, project.Info.Version)
+	sortVersionObservationsDesc(parsed.Versions)
+	dependencyVersion := infoVersion
+	if dependencyVersion == "" {
+		dependencyVersion = firstParsedVersion(parsed.Versions, "")
+	}
 	parsed.Dependencies = pypiDependencies(ctx, identity, dependencyVersion, project.Info.RequiresDist)
 	parsed.SourceHints = pypiSourceHints(ctx, identity, dependencyVersion, project.Info.ProjectURLs)
+	parsed.Vulnerables = pypiVulnerabilityHints(ctx, identity, project.Vulnerabilities)
 	return parsed, nil
 }
 
@@ -192,12 +232,20 @@ func ParseGenericPackageMetadata(ctx MetadataParserContext, document []byte) (Pa
 }
 
 type npmPackument struct {
-	Name     string                `json:"name"`
-	Versions map[string]npmVersion `json:"versions"`
+	Name        string                `json:"name"`
+	DistTags    map[string]string     `json:"dist-tags"`
+	Time        map[string]string     `json:"time"`
+	License     any                   `json:"license"`
+	Licenses    any                   `json:"licenses"`
+	Maintainers []any                 `json:"maintainers"`
+	Versions    map[string]npmVersion `json:"versions"`
 }
 
 type npmVersion struct {
 	Deprecated           any               `json:"deprecated"`
+	License              any               `json:"license"`
+	Licenses             any               `json:"licenses"`
+	Maintainers          []any             `json:"maintainers"`
 	Dependencies         map[string]string `json:"dependencies"`
 	DevDependencies      map[string]string `json:"devDependencies"`
 	OptionalDependencies map[string]string `json:"optionalDependencies"`
@@ -208,21 +256,36 @@ type npmVersion struct {
 }
 
 type npmDist struct {
-	Tarball   string `json:"tarball"`
-	Integrity string `json:"integrity"`
-	Shasum    string `json:"shasum"`
+	Tarball      string          `json:"tarball"`
+	Integrity    string          `json:"integrity"`
+	Shasum       string          `json:"shasum"`
+	Attestations json.RawMessage `json:"attestations"`
 }
 
 type pypiProject struct {
-	Info     pypiInfo              `json:"info"`
-	Releases map[string][]pypiFile `json:"releases"`
+	Info            pypiInfo              `json:"info"`
+	Releases        map[string][]pypiFile `json:"releases"`
+	Vulnerabilities []pypiVulnerability   `json:"vulnerabilities"`
 }
 
 type pypiInfo struct {
-	Name         string            `json:"name"`
-	Version      string            `json:"version"`
-	RequiresDist []string          `json:"requires_dist"`
-	ProjectURLs  map[string]string `json:"project_urls"`
+	Name              string            `json:"name"`
+	Version           string            `json:"version"`
+	License           string            `json:"license"`
+	LicenseExpression string            `json:"license_expression"`
+	RequiresDist      []string          `json:"requires_dist"`
+	ProjectURLs       map[string]string `json:"project_urls"`
+}
+
+type pypiVulnerability struct {
+	ID        string   `json:"id"`
+	Aliases   []string `json:"aliases"`
+	Details   string   `json:"details"`
+	FixedIn   []string `json:"fixed_in"`
+	Link      string   `json:"link"`
+	Source    string   `json:"source"`
+	Summary   string   `json:"summary"`
+	Withdrawn *string  `json:"withdrawn"`
 }
 
 type pypiFile struct {

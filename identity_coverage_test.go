@@ -311,7 +311,7 @@ func TestVersionLimitWarningsCoversTruncation(t *testing.T) {
 		t.Fatalf("warning code/severity = (%q, %q), want (%q, %q)",
 			warning.WarningCode, warning.Severity, "version_limit_truncated", "warning")
 	}
-	wantMessage := "metadata emitted 5 versions; kept first 2 due to version_limit 2"
+	wantMessage := "metadata emitted 5 versions; kept newest 2 due to version_limit 2"
 	if warning.Message != wantMessage {
 		t.Fatalf("Message = %q, want %q", warning.Message, wantMessage)
 	}

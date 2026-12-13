@@ -1,9 +1,11 @@
 # Concepts: how the package registry collector works
 
-For the package-registry scope named by the claim, it fetches one
-bounded metadata document (20 MiB cap) over HTTPS and parses it with
+For the package-registry scope named by the claim, it fetches bounded
+metadata over HTTPS (from `metadata_url`, live native APIs for npm, PyPI,
+Go module proxy, Maven, NuGet, Cargo, and RubyGems, or private catalog
+discovery for JFrog Artifactory and GitHub Packages) and parses it with
 the registered ecosystem parser: npm, PyPI, Go module proxy, Maven,
-NuGet, generic JSON, or the Artifactory package wrapper.
+NuGet, Cargo, RubyGems, generic JSON, or the Artifactory package wrapper.
 
 Out of that document come package identity, versions, dependencies,
 artifacts, and source, homepage, and SCM hints from the native
@@ -24,7 +26,7 @@ registry said so and Eshu hasn't checked the package bytes itself.
 
 
 The component is `dev.eshu.collector.package_registry`, version
-`0.1.0`, collector kind `package_registry`. It declares Eshu core
+`0.2.0`, collector kind `package_registry`. It declares Eshu core
 `>=0.0.5 <0.2.0` and speaks `collector-sdk/v1alpha1` over the process
 adapter.
 
@@ -34,9 +36,9 @@ The step-by-step flow is the
 [claim lifecycle diagram](../diagrams/README.md#claim-lifecycle);
 the wider picture is the
 [system context](../diagrams/README.md#system-context).
-Results come back as `complete`; as `partial` when a derived scope
-404s (the `registry_not_found` warning) or the document parses as
-malformed; as `retryable` for rate limits, transport errors, and 5xx;
+Results come back as `complete`; as `partial` when any warning is emitted
+(such as version/package limit truncation, `registry_not_found`, or malformed
+document warnings); as `retryable` for rate limits, transport errors, and 5xx;
 and as `terminal` for auth denials, bad configuration, invalid
 evidence, and exhausted budgets. A failed claim emits no facts.
 Duplicate detection rides on `generation.freshness_hint`, a digest of

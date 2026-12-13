@@ -87,8 +87,9 @@ func TestRecordGrantsScriptListsEveryManifestKind(t *testing.T) {
 		}
 		inScript = append(inScript, kindPattern.FindAllString(line, -1)...)
 	}
+	manifest := loadManifest(t)
 	var declared []string
-	for _, family := range loadManifest(t).Spec.EmittedFacts {
+	for _, family := range manifest.Spec.EmittedFacts {
 		declared = append(declared, family.Kind)
 	}
 	sort.Strings(inScript)
@@ -98,5 +99,9 @@ func TestRecordGrantsScriptListsEveryManifestKind(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), "--scope package_registry") {
 		t.Fatal("grants must be scoped to the collector kind")
+	}
+	wantVersionDefault := `version="${1:-` + manifest.Metadata.Version + `}"`
+	if !strings.Contains(string(raw), wantVersionDefault) {
+		t.Fatalf("record-grants.sh must default version to %s", manifest.Metadata.Version)
 	}
 }

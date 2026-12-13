@@ -86,19 +86,6 @@ func correlationAnchors(values ...string) []string {
 	return anchors
 }
 
-func mergeContractPayload(payload map[string]any, encode func() (map[string]any, error)) error {
-	encoded, err := encode()
-	if err != nil {
-		return err
-	}
-	for key, value := range encoded {
-		if _, exists := payload[key]; !exists {
-			payload[key] = value
-		}
-	}
-	return nil
-}
-
 func stringPtr(value string) *string {
 	return &value
 }
@@ -201,6 +188,77 @@ func cloneStringMap(input map[string]string) map[string]string {
 	return cloned
 }
 
+func sanitizeMaintainers(maintainers []string) []string {
+	if len(maintainers) == 0 {
+		return nil
+	}
+	cleaned := make([]string, 0, len(maintainers))
+	seen := make(map[string]struct{}, len(maintainers))
+	for _, raw := range maintainers {
+		name := sanitizeMaintainerName(raw)
+		if name == "" {
+			continue
+		}
+		if _, exists := seen[name]; exists {
+			continue
+		}
+		seen[name] = struct{}{}
+		cleaned = append(cleaned, name)
+	}
+	if len(cleaned) == 0 {
+		return nil
+	}
+	return cleaned
+}
+
+func sanitizeMaintainerName(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if lt := strings.IndexByte(trimmed, '<'); lt >= 0 {
+		trimmed = strings.TrimSpace(trimmed[:lt])
+	}
+	if paren := strings.IndexByte(trimmed, '('); paren >= 0 && strings.Contains(trimmed[paren:], "@") {
+		trimmed = strings.TrimSpace(trimmed[:paren])
+	}
+	if strings.Contains(trimmed, "@") {
+		return ""
+	}
+	return sanitizeText(trimmed)
+}
+
+func cloneSanitizedStrings(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	cleaned := make([]string, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		trimmed := strings.TrimSpace(sanitizeText(value))
+		if trimmed == "" {
+			continue
+		}
+		if _, exists := seen[trimmed]; exists {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		cleaned = append(cleaned, trimmed)
+	}
+	if len(cleaned) == 0 {
+		return nil
+	}
+	return cleaned
+}
+
+func cloneBoolPtr(value *bool) *bool {
+	if value == nil {
+		return nil
+	}
+	v := *value
+	return &v
+}
+
 // NewPackageEnvelope builds the durable package identity fact for one package
 // observation.
 func NewPackageEnvelope(observation PackageObservation, sourceSystem string) (sdk.Fact, error) {
@@ -208,14 +266,13 @@ func NewPackageEnvelope(observation PackageObservation, sourceSystem string) (sd
 	if err != nil {
 		return sdk.Fact{}, err
 	}
-	if observation.ScopeID == "" {
-		return sdk.Fact{}, fmt.Errorf("package observation scope_id must not be blank")
-	}
-	if observation.GenerationID == "" {
-		return sdk.Fact{}, fmt.Errorf("package observation generation_id must not be blank")
-	}
-	if observation.CollectorInstanceID == "" {
-		return sdk.Fact{}, fmt.Errorf("package observation collector_instance_id must not be blank")
+	if err := validateObservationBoundary(
+		observation.ScopeID,
+		observation.GenerationID,
+		observation.CollectorInstanceID,
+		"package observation",
+	); err != nil {
+		return sdk.Fact{}, err
 	}
 	visibility := observation.Visibility
 	if visibility == "" {
@@ -225,43 +282,27 @@ func NewPackageEnvelope(observation PackageObservation, sourceSystem string) (sd
 	stableFactKey := stableid.StableID(FactKindPackage, map[string]any{
 		"package_id": normalized.PackageID,
 	})
-	payload := map[string]any{
-		"collector_instance_id": observation.CollectorInstanceID,
-		"ecosystem":             string(normalized.Ecosystem),
-		"registry":              normalized.Registry,
-		"raw_name":              normalized.RawName,
-		"normalized_name":       normalized.NormalizedName,
-		"namespace":             normalized.Namespace,
-		"classifier":            normalized.Classifier,
-		"package_id":            normalized.PackageID,
-		"purl":                  normalized.PURL,
-		"bom_ref":               normalized.BOMRef,
-		"package_manager":       normalized.PackageManager,
-		"source_path":           normalized.SourcePath,
-		"source_specific_id":    normalized.SourceSpecificID,
-		"visibility":            string(visibility),
-		"correlation_anchors":   correlationAnchors(normalized.PackageID, normalized.PURL, normalized.BOMRef),
-	}
-	if err := mergeContractPayload(payload, func() (map[string]any, error) {
-		return factschema.EncodePackageRegistryPackage(packageregistryv1.Package{
-			PackageID:           normalized.PackageID,
-			Ecosystem:           stringPtr(string(normalized.Ecosystem)),
-			Registry:            stringPtr(normalized.Registry),
-			RawName:             stringPtr(normalized.RawName),
-			NormalizedName:      stringPtr(normalized.NormalizedName),
-			Namespace:           stringPtr(normalized.Namespace),
-			Classifier:          stringPtr(normalized.Classifier),
-			PURL:                stringPtr(normalized.PURL),
-			BOMRef:              stringPtr(normalized.BOMRef),
-			PackageManager:      stringPtr(normalized.PackageManager),
-			SourcePath:          stringPtr(normalized.SourcePath),
-			SourceSpecificID:    stringPtr(normalized.SourceSpecificID),
-			Visibility:          stringPtr(string(visibility)),
-			CollectorInstanceID: stringPtr(observation.CollectorInstanceID),
-			CorrelationAnchors:  correlationAnchors(normalized.PackageID, normalized.PURL, normalized.BOMRef),
-		})
-	}); err != nil {
-		return sdk.Fact{}, err
+	payload, err := factschema.EncodePackageRegistryPackage(packageregistryv1.Package{
+		PackageID:           normalized.PackageID,
+		Ecosystem:           stringPtr(string(normalized.Ecosystem)),
+		Registry:            stringPtr(normalized.Registry),
+		RawName:             stringPtr(normalized.RawName),
+		NormalizedName:      stringPtr(normalized.NormalizedName),
+		Namespace:           stringPtr(normalized.Namespace),
+		Classifier:          stringPtr(normalized.Classifier),
+		PURL:                stringPtr(normalized.PURL),
+		BOMRef:              stringPtr(normalized.BOMRef),
+		PackageManager:      stringPtr(normalized.PackageManager),
+		SourcePath:          stringPtr(normalized.SourcePath),
+		SourceSpecificID:    stringPtr(normalized.SourceSpecificID),
+		Visibility:          stringPtr(string(visibility)),
+		Licenses:            cloneSanitizedStrings(observation.Licenses),
+		Maintainers:         sanitizeMaintainers(observation.Maintainers),
+		CollectorInstanceID: stringPtr(observation.CollectorInstanceID),
+		CorrelationAnchors:  correlationAnchors(normalized.PackageID, normalized.PURL, normalized.BOMRef),
+	})
+	if err != nil {
+		return sdk.Fact{}, fmt.Errorf("encode package payload: %w", err)
 	}
 
 	return newFact(factInput{
@@ -293,14 +334,13 @@ func NewPackageVersionEnvelope(observation PackageVersionObservation, sourceSyst
 	if err != nil {
 		return sdk.Fact{}, err
 	}
-	if observation.ScopeID == "" {
-		return sdk.Fact{}, fmt.Errorf("package version observation scope_id must not be blank")
-	}
-	if observation.GenerationID == "" {
-		return sdk.Fact{}, fmt.Errorf("package version observation generation_id must not be blank")
-	}
-	if observation.CollectorInstanceID == "" {
-		return sdk.Fact{}, fmt.Errorf("package version observation collector_instance_id must not be blank")
+	if err := validateObservationBoundary(
+		observation.ScopeID,
+		observation.GenerationID,
+		observation.CollectorInstanceID,
+		"package version observation",
+	); err != nil {
+		return sdk.Fact{}, err
 	}
 
 	versionID := normalized.PackageID + "@" + version
@@ -327,6 +367,8 @@ func NewPackageVersionEnvelope(observation PackageVersionObservation, sourceSyst
 		IsRetracted:         boolPtr(observation.Retracted),
 		ArtifactURLs:        cloneStrings(observation.ArtifactURLs),
 		Checksums:           cloneStringMap(observation.Checksums),
+		Licenses:            cloneSanitizedStrings(observation.Licenses),
+		AttestationsPresent: cloneBoolPtr(observation.AttestationsPresent),
 		CollectorInstanceID: stringPtr(observation.CollectorInstanceID),
 		CorrelationAnchors:  correlationAnchors(normalized.PackageID, versionID, normalized.PURL, normalized.BOMRef),
 	})

@@ -21,6 +21,20 @@ const (
 	// DocumentFormatArtifactoryPackage routes metadata through the Artifactory
 	// package wrapper before package-native parsing.
 	DocumentFormatArtifactoryPackage = "artifactory_package"
+
+	// DiscoveryModePackage collects individual named packages.
+	DiscoveryModePackage = "package"
+	// DiscoveryModeCatalog discovers packages from a provider catalog API.
+	DiscoveryModeCatalog = "catalog"
+	// DiscoveryModeArtifactoryAQL discovers packages via JFrog Artifactory AQL.
+	DiscoveryModeArtifactoryAQL = "artifactory_aql"
+	// DiscoveryModeArtifactoryStorage discovers packages via JFrog Artifactory Storage API.
+	DiscoveryModeArtifactoryStorage = "artifactory_storage"
+	// DiscoveryModeGitHubPackages discovers packages via the GitHub Packages API.
+	DiscoveryModeGitHubPackages = "github_packages"
+
+	// AuthModeHostMinted indicates the host minted host_github_app_token for this target.
+	AuthModeHostMinted = "host_minted"
 )
 
 const (
@@ -32,6 +46,7 @@ const (
 	xmlMetadataAcceptHeader  = "application/xml, text/xml;q=0.9, application/json;q=0.5, */*;q=0.1"
 
 	failureClassMetadataTooLarge = "registry_metadata_too_large"
+	maxRedirectHops              = 10
 )
 
 // Registry failure classes. The error text and details intentionally avoid
@@ -59,12 +74,23 @@ const (
 // telemetry without leaking feed URLs or credentials.
 var ErrRateLimited = errors.New("package registry metadata request rate limited")
 
+var (
+	errRedirectSchemeDowngrade = errors.New("refusing HTTPS to HTTP redirect downgrade")
+	errTooManyRedirects        = errors.New("stopped after 10 redirects")
+)
+
 // FetchTarget couples shared package-registry identity with runtime-only
 // provider material such as metadata endpoints and resolved credentials.
 type FetchTarget struct {
 	Base           TargetConfig
 	MetadataURL    string
+	APIURL         string
+	RegistryURL    string
 	DocumentFormat string
+	DiscoveryMode  string
+	Repository     string
+	OwnerType      string
+	AuthMode       string
 	Username       string
 	Password       string
 	BearerToken    string
@@ -179,34 +205,54 @@ type HTTPMetadataProvider struct {
 	Client *http.Client
 }
 
-// FetchMetadata retrieves a bounded metadata document and never includes
-// credentials in returned errors.
+// FetchMetadata retrieves a bounded metadata document or catalog discovery
+// bundle and never includes credentials in returned errors.
 func (p HTTPMetadataProvider) FetchMetadata(ctx context.Context, target FetchTarget) (MetadataDocument, error) {
+	switch target.DiscoveryMode {
+	case DiscoveryModeGitHubPackages:
+		return p.fetchGitHubPackagesCatalog(ctx, target)
+	case DiscoveryModeArtifactoryAQL, DiscoveryModeArtifactoryStorage:
+		return p.fetchArtifactoryCatalog(ctx, target)
+	case DiscoveryModeCatalog:
+		switch strings.ToLower(strings.TrimSpace(target.Base.Provider)) {
+		case "github_packages", "github":
+			return p.fetchGitHubPackagesCatalog(ctx, target)
+		case "jfrog", "artifactory":
+			return p.fetchArtifactoryCatalog(ctx, target)
+		default:
+			return MetadataDocument{}, fmt.Errorf("unsupported catalog provider")
+		}
+	}
+	if strings.TrimSpace(target.MetadataURL) != "" {
+		return p.fetchExplicitMetadataURL(ctx, target)
+	}
+	return p.fetchNativeWithoutMetadataURL(ctx, target)
+}
+
+func (p HTTPMetadataProvider) fetchExplicitMetadataURL(ctx context.Context, target FetchTarget) (MetadataDocument, error) {
 	metadataURL := strings.TrimSpace(target.MetadataURL)
 	if metadataURL == "" {
 		return MetadataDocument{}, fmt.Errorf("metadata_url is required")
 	}
-	client := p.httpClient()
+	client := p.httpClientForTarget(target)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, metadataURL, nil)
 	if err != nil {
 		return MetadataDocument{}, fmt.Errorf("build package metadata request: %w", err)
 	}
 	request.Header.Set("Accept", metadataAcceptHeader(target.Base.Ecosystem))
-	if strings.TrimSpace(target.BearerToken) != "" {
-		request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(target.BearerToken))
-	} else if strings.TrimSpace(target.Username) != "" || target.Password != "" {
-		request.SetBasicAuth(strings.TrimSpace(target.Username), target.Password)
+	if shouldAttachCredentials(target, request.URL) {
+		if strings.TrimSpace(target.BearerToken) != "" {
+			request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(target.BearerToken))
+		} else if strings.TrimSpace(target.Username) != "" || target.Password != "" {
+			request.SetBasicAuth(strings.TrimSpace(target.Username), target.Password)
+		}
 	}
 
 	startedAt := time.Now()
 	response, err := client.Do(request)
 	if err != nil {
-		class := RegistryFailureRetryable
-		if errors.Is(err, context.Canceled) {
-			class = RegistryFailureCanceled
-		}
 		return MetadataDocument{}, RegistryFailure{
-			Class: class, Operation: "fetch_metadata", Cause: err,
+			Class: classifyTransportFailureClass(err), Operation: "fetch_metadata", Cause: err,
 		}
 	}
 	defer func() {
@@ -242,10 +288,85 @@ func (p HTTPMetadataProvider) FetchMetadata(ctx context.Context, target FetchTar
 }
 
 func (p HTTPMetadataProvider) httpClient() *http.Client {
+	return p.httpClientForTarget(FetchTarget{})
+}
+
+func (p HTTPMetadataProvider) httpClientForTarget(target FetchTarget) *http.Client {
+	var client http.Client
+	var baseCheck func(*http.Request, []*http.Request) error
 	if p.Client != nil {
-		return p.Client
+		client = *p.Client
+		baseCheck = p.Client.CheckRedirect
+	} else {
+		client.Timeout = defaultMetadataFetchTimeout
 	}
-	return &http.Client{Timeout: defaultMetadataFetchTimeout}
+	client.CheckRedirect = redirectPolicyForTarget(target, baseCheck)
+	return &client
+}
+
+func redirectPolicyForTarget(
+	target FetchTarget,
+	baseCheck func(*http.Request, []*http.Request) error,
+) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if !allowRedirectCredentials(target, req, via) {
+			stripSensitiveRedirectHeaders(req.Header)
+		}
+		if isHTTPSRedirectDowngrade(req, via) {
+			stripSensitiveRedirectHeaders(req.Header)
+			return errRedirectSchemeDowngrade
+		}
+		if len(via) >= maxRedirectHops {
+			return errTooManyRedirects
+		}
+		if baseCheck != nil {
+			return baseCheck(req, via)
+		}
+		return nil
+	}
+}
+
+func allowRedirectCredentials(target FetchTarget, req *http.Request, via []*http.Request) bool {
+	if req == nil || !shouldAttachCredentials(target, req.URL) {
+		return false
+	}
+	for _, prev := range via {
+		if prev == nil || !shouldAttachCredentials(target, prev.URL) {
+			return false
+		}
+	}
+	return true
+}
+
+func isHTTPSRedirectDowngrade(req *http.Request, via []*http.Request) bool {
+	for _, prev := range via {
+		if prev != nil && prev.URL != nil && strings.EqualFold(prev.URL.Scheme, "https") {
+			return req == nil || req.URL == nil || !strings.EqualFold(req.URL.Scheme, "https")
+		}
+	}
+	return false
+}
+
+func stripSensitiveRedirectHeaders(header http.Header) {
+	for key := range header {
+		if strings.EqualFold(key, "Authorization") ||
+			strings.EqualFold(key, "Cookie") ||
+			strings.EqualFold(key, "Cookie2") ||
+			strings.EqualFold(key, "Proxy-Authorization") {
+			delete(header, key)
+		}
+	}
+}
+
+func classifyTransportFailureClass(err error) string {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return RegistryFailureCanceled
+	case errors.Is(err, errRedirectSchemeDowngrade), errors.Is(err, errTooManyRedirects):
+		return RegistryFailureTerminal
+	default:
+		return RegistryFailureRetryable
+	}
 }
 
 // registryFailureClassForHTTPStatus maps HTTP status codes to stable registry

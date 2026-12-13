@@ -7,12 +7,14 @@
 // It runs through the Eshu component-extension host with the process runner:
 // the host passes one bounded collector-sdk/v1alpha1 request on stdin and the
 // collector returns one result on stdout. A claim names one package-registry
-// scope; the collector fetches the ecosystem metadata document over HTTPS,
-// parses it with the registered ecosystem parsers (npm, PyPI, Go module
-// proxy, Maven, NuGet, generic JSON, Artifactory wrapper), bounds the
-// observations by the configured package and version limits, and emits the
-// nine core package_registry.* facts. It is pre-release and holds no producer
-// authority until its reviewed cutover.
+// scope; the collector fetches metadata over HTTPS (via explicit metadata_url,
+// live native registry APIs for npm, PyPI, Go module proxy, Maven, NuGet, Cargo,
+// and RubyGems, or catalog discovery for JFrog Artifactory and GitHub
+// Packages), parses it with the registered ecosystem parsers (including generic
+// JSON and the Artifactory package wrapper), bounds versions newest-first by
+// semver and publish time while preserving dist-tag/pinned releases, and emits
+// the nine core package_registry.* facts through factschema/packageregistry/v1.
+// It holds no producer authority until its reviewed cutover.
 //
 // Boundary: this package imports only the published SDK modules
 // (eshu-sdk/collector, eshu-sdk/factschema), the standard library, and its
