@@ -12,13 +12,18 @@ targets, used when no explicit target matches), and an optional
 
 | Target key | What it does |
 | --- | --- |
-| `provider`, `ecosystem` | Feed flavour and package ecosystem, for example `npm` and `npm` |
+| `provider`, `ecosystem` | Feed flavour and package ecosystem, for example `npm`, `pypi`, `gomod`, `maven`, `nuget`, `cargo`, or `rubygems` |
 | `registry`, `scope_id` | Registry address, and the stable feed identity recorded on every fact |
-| `packages` | Package names to read for this feed |
-| `package_limit`, `version_limit` | Most packages and versions to keep from the document |
+| `packages` | Package names to read for this feed (optional in catalog `discovery_mode`) |
+| `package_limit`, `version_limit` | Most packages and newest semver/publish-time versions to keep (preserving dist-tag/pinned releases) |
 | `visibility` | `unknown` (the default), `public`, or `private`; anything else fails terminal with `invalid_config` |
-| `metadata_url`, `document_format` | The exact document to fetch, and how to parse it, for example `native` |
-| `bearer_token_env`, `username_env`, `password_env` | Names of environment variables that hold the login; leave them unset for a public feed |
+| `metadata_url`, `document_format` | Optional explicit metadata URL (live native/catalog discovery runs when omitted), and parser format (`native` or `artifactory_package`) |
+| `discovery_mode`, `repository`, `api_url`, `catalog_url`, `owner_type` | Optional catalog discovery settings (`artifactory_aql`, `artifactory_storage`, `github_packages`, or `catalog`) |
+| `auth_mode`, `bearer_token_env`, `username_env`, `password_env` | Optional `host_minted` auth mode (with top-level `host_github_app_token`) or environment variable names that hold registry credentials |
+
+The optional top-level `host_github_app_token` block (`token`, `scope_id`)
+provides a host-minted bearer token when a target specifies
+`auth_mode: host_minted`.
 
 The derived-targets block (`derive_from_owned_packages`) takes
 `enabled`, `ecosystems`, `package_limit`, and `version_limit`. It only
@@ -76,7 +81,7 @@ builds against `eshu-sdk`; that's simply what its `go.mod` requires.
 
 | Module | Version |
 | --- | --- |
-| Go | `1.26.10` |
-| `github.com/eshu-hq/eshu-sdk/collector` | `v0.2.0-rc.1` |
-| `github.com/eshu-hq/eshu-sdk/factschema` | `v0.1.0-rc.5` |
+| Go | `1.26.12` |
+| `github.com/eshu-hq/eshu-sdk/collector` | `v0.2.0-rc.4` |
+| `github.com/eshu-hq/eshu-sdk/factschema` | `v0.1.0-rc.24` |
 | `gopkg.in/yaml.v3` | `v3.0.1` |

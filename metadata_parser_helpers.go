@@ -432,14 +432,16 @@ func firstParsedVersion(versions []PackageVersionObservation, fallback string) s
 }
 
 func parseTimestamp(raw string) time.Time {
-	if strings.TrimSpace(raw) == "" {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
 		return time.Time{}
 	}
-	parsed, err := time.Parse(time.RFC3339, raw)
-	if err != nil {
-		return time.Time{}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05"} {
+		if parsed, err := time.Parse(layout, trimmed); err == nil {
+			return parsed.UTC()
+		}
 	}
-	return parsed.UTC()
+	return time.Time{}
 }
 
 func parseVisibility(raw string) Visibility {

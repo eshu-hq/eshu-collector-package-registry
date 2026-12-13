@@ -21,6 +21,20 @@ const (
 	// DocumentFormatArtifactoryPackage routes metadata through the Artifactory
 	// package wrapper before package-native parsing.
 	DocumentFormatArtifactoryPackage = "artifactory_package"
+
+	// DiscoveryModePackage collects individual named packages.
+	DiscoveryModePackage = "package"
+	// DiscoveryModeCatalog discovers packages from a provider catalog API.
+	DiscoveryModeCatalog = "catalog"
+	// DiscoveryModeArtifactoryAQL discovers packages via JFrog Artifactory AQL.
+	DiscoveryModeArtifactoryAQL = "artifactory_aql"
+	// DiscoveryModeArtifactoryStorage discovers packages via JFrog Artifactory Storage API.
+	DiscoveryModeArtifactoryStorage = "artifactory_storage"
+	// DiscoveryModeGitHubPackages discovers packages via the GitHub Packages API.
+	DiscoveryModeGitHubPackages = "github_packages"
+
+	// AuthModeHostMinted indicates the host minted host_github_app_token for this target.
+	AuthModeHostMinted = "host_minted"
 )
 
 const (
@@ -64,7 +78,13 @@ var ErrRateLimited = errors.New("package registry metadata request rate limited"
 type FetchTarget struct {
 	Base           TargetConfig
 	MetadataURL    string
+	APIURL         string
+	RegistryURL    string
 	DocumentFormat string
+	DiscoveryMode  string
+	Repository     string
+	OwnerType      string
+	AuthMode       string
 	Username       string
 	Password       string
 	BearerToken    string
@@ -179,9 +199,31 @@ type HTTPMetadataProvider struct {
 	Client *http.Client
 }
 
-// FetchMetadata retrieves a bounded metadata document and never includes
-// credentials in returned errors.
+// FetchMetadata retrieves a bounded metadata document or catalog discovery
+// bundle and never includes credentials in returned errors.
 func (p HTTPMetadataProvider) FetchMetadata(ctx context.Context, target FetchTarget) (MetadataDocument, error) {
+	switch target.DiscoveryMode {
+	case DiscoveryModeGitHubPackages:
+		return p.fetchGitHubPackagesCatalog(ctx, target)
+	case DiscoveryModeArtifactoryAQL, DiscoveryModeArtifactoryStorage:
+		return p.fetchArtifactoryCatalog(ctx, target)
+	case DiscoveryModeCatalog:
+		switch strings.ToLower(strings.TrimSpace(target.Base.Provider)) {
+		case "github_packages", "github":
+			return p.fetchGitHubPackagesCatalog(ctx, target)
+		case "jfrog", "artifactory":
+			return p.fetchArtifactoryCatalog(ctx, target)
+		default:
+			return MetadataDocument{}, fmt.Errorf("unsupported catalog provider")
+		}
+	}
+	if strings.TrimSpace(target.MetadataURL) != "" {
+		return p.fetchExplicitMetadataURL(ctx, target)
+	}
+	return p.fetchNativeWithoutMetadataURL(ctx, target)
+}
+
+func (p HTTPMetadataProvider) fetchExplicitMetadataURL(ctx context.Context, target FetchTarget) (MetadataDocument, error) {
 	metadataURL := strings.TrimSpace(target.MetadataURL)
 	if metadataURL == "" {
 		return MetadataDocument{}, fmt.Errorf("metadata_url is required")

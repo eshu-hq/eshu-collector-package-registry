@@ -264,14 +264,14 @@ func TestRatchetWarningMapping(t *testing.T) {
 	}
 
 	native := FetchTarget{
-		Base: TargetConfig{Ecosystem: EcosystemMaven, Visibility: VisibilityPublic, ScopeID: "maven://ratchet"},
+		Base: TargetConfig{Ecosystem: EcosystemComposer, Visibility: VisibilityPublic, ScopeID: "composer://ratchet"},
 	}
 	warning, err = prefetchWarningFact(native, ctx)
 	if err != nil {
 		t.Fatalf("prefetchWarningFact(native) error = %v", err)
 	}
 	if warning == nil {
-		t.Fatal("prefetchWarningFact(maven without URL) = nil, want unsupported warning")
+		t.Fatal("prefetchWarningFact(composer without URL) = nil, want unsupported warning")
 	}
 
 	fetchable := FetchTarget{
@@ -283,8 +283,8 @@ func TestRatchetWarningMapping(t *testing.T) {
 		t.Fatalf("prefetchWarningFact(fetchable) = %v, %v, want nil, nil", warning, err)
 	}
 
-	target := FetchTarget{Base: TargetConfig{Ecosystem: EcosystemCargo, Visibility: VisibilityPublic, ScopeID: "cargo://ratchet"}}
-	unregistered := errors.New(`metadata parser for ecosystem "cargo" is not registered`)
+	target := FetchTarget{Base: TargetConfig{Ecosystem: EcosystemComposer, Visibility: VisibilityPublic, ScopeID: "composer://ratchet"}}
+	unregistered := errors.New(`metadata parser for ecosystem "composer" is not registered`)
 	fact, handled, err := parserWarningFact(target, ctx, unregistered)
 	if err != nil || !handled {
 		t.Fatalf("parserWarningFact(unregistered) = %v, %v, %v, want handled fact", fact, handled, err)

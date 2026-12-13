@@ -10,8 +10,9 @@ import (
 	"strings"
 )
 
-// ParseGoModuleProxyMetadata parses one offline GOPROXY metadata bundle into
-// reported package, version, dependency, and artifact observations.
+// ParseGoModuleProxyMetadata parses one offline or live GOPROXY metadata
+// bundle (single-version or multi-version) into reported package, version,
+// dependency, and artifact observations.
 func ParseGoModuleProxyMetadata(ctx MetadataParserContext, document []byte) (ParsedMetadata, error) {
 	if err := validateParserContext(ctx, EcosystemGoModule, "go module proxy"); err != nil {
 		return ParsedMetadata{}, err
@@ -24,12 +25,37 @@ func ParseGoModuleProxyMetadata(ctx MetadataParserContext, document []byte) (Par
 	if module == "" {
 		return ParsedMetadata{}, fmt.Errorf("go module proxy metadata module must not be blank")
 	}
-	version := firstNonBlank(bundle.Info.Version, bundle.Version)
 
 	identity := PackageIdentity{Ecosystem: EcosystemGoModule, Registry: ctx.Registry, RawName: module}
 	parsed := ParsedMetadata{
 		Packages: []PackageObservation{packageObservation(ctx, identity)},
 	}
+	if len(bundle.Versions) > 0 {
+		for _, entry := range bundle.Versions {
+			ver := firstNonBlank(entry.Info.Version, entry.Version)
+			if ver == "" {
+				continue
+			}
+			vo := versionObservation(ctx, identity, ver)
+			vo.PublishedAt = parseTimestamp(entry.Info.Time)
+			vo.Pinned = entry.Pinned
+			vo.IsLatestTag = entry.IsLatestTag
+			if sanitizedZipURL := sanitizeURL(entry.ZipURL); sanitizedZipURL != "" {
+				vo.ArtifactURLs = []string{sanitizedZipURL}
+			}
+			parsed.Versions = append(parsed.Versions, vo)
+			if entry.Fetched {
+				parsed.Artifacts = append(parsed.Artifacts, goModuleArtifact(ctx, identity, ver, goModuleProxyBundle{
+					Module: module, Version: ver, Info: entry.Info, Mod: entry.Mod, ZipURL: entry.ZipURL, Sum: entry.Sum,
+				}))
+				parsed.Dependencies = append(parsed.Dependencies, goModuleDependencies(ctx, identity, ver, entry.Mod)...)
+			}
+		}
+		sortVersionObservationsDesc(parsed.Versions)
+		return parsed, nil
+	}
+
+	version := firstNonBlank(bundle.Info.Version, bundle.Version)
 	if version != "" {
 		versionObservation := versionObservation(ctx, identity, version)
 		versionObservation.PublishedAt = parseTimestamp(bundle.Info.Time)
@@ -44,12 +70,24 @@ func ParseGoModuleProxyMetadata(ctx MetadataParserContext, document []byte) (Par
 }
 
 type goModuleProxyBundle struct {
-	Module  string       `json:"module"`
-	Version string       `json:"version"`
-	Info    goModuleInfo `json:"info"`
-	Mod     string       `json:"mod"`
-	ZipURL  string       `json:"zip_url"`
-	Sum     string       `json:"sum"`
+	Module   string                 `json:"module"`
+	Version  string                 `json:"version"`
+	Info     goModuleInfo           `json:"info"`
+	Mod      string                 `json:"mod"`
+	ZipURL   string                 `json:"zip_url"`
+	Sum      string                 `json:"sum"`
+	Versions []goModuleVersionEntry `json:"versions,omitempty"`
+}
+
+type goModuleVersionEntry struct {
+	Version     string       `json:"version"`
+	Info        goModuleInfo `json:"info"`
+	Mod         string       `json:"mod"`
+	ZipURL      string       `json:"zip_url"`
+	Sum         string       `json:"sum"`
+	Pinned      bool         `json:"pinned,omitempty"`
+	IsLatestTag bool         `json:"is_latest_tag,omitempty"`
+	Fetched     bool         `json:"fetched,omitempty"`
 }
 
 type goModuleInfo struct {

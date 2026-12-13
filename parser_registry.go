@@ -27,6 +27,8 @@ func DefaultMetadataParserRegistry() MetadataParserRegistry {
 	mustRegisterParser(&registry, EcosystemGoModule, ParseGoModuleProxyMetadata)
 	mustRegisterParser(&registry, EcosystemMaven, ParseMavenPackageMetadata)
 	mustRegisterParser(&registry, EcosystemNuGet, ParseNuGetPackageMetadata)
+	mustRegisterParser(&registry, EcosystemRubyGems, ParseRubyGemsPackageMetadata)
+	mustRegisterParser(&registry, EcosystemCargo, ParseCargoPackageMetadata)
 	mustRegisterParser(&registry, EcosystemGeneric, ParseGenericPackageMetadata)
 	return registry
 }

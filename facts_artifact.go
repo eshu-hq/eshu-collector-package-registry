@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/factschema"
 	stableid "github.com/eshu-hq/eshu-sdk/factschema/identity"
+	packageregistryv1 "github.com/eshu-hq/eshu-sdk/factschema/packageregistry/v1"
 )
 
 // NewPackageArtifactEnvelope builds the durable artifact fact for one package
@@ -35,22 +37,30 @@ func NewPackageArtifactEnvelope(observation PackageArtifactObservation, sourceSy
 		"artifact_key": artifactKey,
 		"version_id":   versionID,
 	})
-	payload := map[string]any{
-		"collector_instance_id": observation.CollectorInstanceID,
-		"ecosystem":             string(pkg.Ecosystem),
-		"registry":              pkg.Registry,
-		"package_id":            pkg.PackageID,
-		"version_id":            versionID,
-		"version":               version,
-		"artifact_key":          artifactKey,
-		"artifact_type":         strings.TrimSpace(observation.ArtifactType),
-		"artifact_url":          sanitizeURL(observation.ArtifactURL),
-		"artifact_path":         strings.TrimSpace(observation.ArtifactPath),
-		"size_bytes":            observation.SizeBytes,
-		"hashes":                cloneStringMap(observation.Hashes),
-		"classifier":            strings.TrimSpace(observation.Classifier),
-		"platform_tags":         cloneStrings(observation.PlatformTags),
-		"correlation_anchors":   correlationAnchors(pkg.PackageID, versionID, artifactKey),
+	var sizePtr *int64
+	if observation.SizeBytes > 0 {
+		size := observation.SizeBytes
+		sizePtr = &size
+	}
+	payload, err := factschema.EncodePackageRegistryPackageArtifact(packageregistryv1.PackageArtifact{
+		PackageID:           pkg.PackageID,
+		VersionID:           versionID,
+		Version:             stringPtr(version),
+		Ecosystem:           optionalStringPtr(string(pkg.Ecosystem)),
+		Registry:            optionalStringPtr(pkg.Registry),
+		ArtifactKey:         artifactKey,
+		ArtifactType:        optionalStringPtr(observation.ArtifactType),
+		ArtifactURL:         optionalStringPtr(sanitizeURL(observation.ArtifactURL)),
+		ArtifactPath:        optionalStringPtr(observation.ArtifactPath),
+		SizeBytes:           sizePtr,
+		Hashes:              cloneStringMap(observation.Hashes),
+		Classifier:          optionalStringPtr(observation.Classifier),
+		PlatformTags:        cloneStrings(observation.PlatformTags),
+		CollectorInstanceID: stringPtr(observation.CollectorInstanceID),
+		CorrelationAnchors:  correlationAnchors(pkg.PackageID, versionID, artifactKey),
+	})
+	if err != nil {
+		return sdk.Fact{}, fmt.Errorf("encode package artifact payload: %w", err)
 	}
 
 	return newFact(factInput{

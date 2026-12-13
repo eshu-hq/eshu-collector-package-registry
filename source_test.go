@@ -127,8 +127,8 @@ func TestHandlerPrivateTargetWithoutCredentialsCompletesWithWarning(t *testing.T
 		Config:          testConfig(target),
 	}
 	result := handler.Handle(context.Background(), request)
-	if result.State != sdk.ResultComplete {
-		t.Fatalf("State=%q, want complete", result.State)
+	if result.State != sdk.ResultPartial {
+		t.Fatalf("State=%q, want partial", result.State)
 	}
 	if len(result.Facts) != 1 || result.Facts[0].Kind != FactKindWarning {
 		t.Fatalf("facts=%v, want one warning fact", result.Facts)
@@ -142,7 +142,7 @@ func TestHandlerPrivateTargetWithoutCredentialsCompletesWithWarning(t *testing.T
 }
 
 // TestHandlerTooLargeMetadataCompletesWithWarning pins the terminal oversize
-// path: the claim completes with warning evidence instead of retrying.
+// path: the claim completes partial with warning evidence instead of retrying.
 func TestHandlerTooLargeMetadataCompletesWithWarning(t *testing.T) {
 	t.Parallel()
 
@@ -156,8 +156,8 @@ func TestHandlerTooLargeMetadataCompletesWithWarning(t *testing.T) {
 		Config:          testConfig(npmTarget(scopeID, "https://registry.invalid/left-pad")),
 	}
 	result := handler.Handle(context.Background(), request)
-	if result.State != sdk.ResultComplete {
-		t.Fatalf("State=%q, want complete", result.State)
+	if result.State != sdk.ResultPartial {
+		t.Fatalf("State=%q, want partial", result.State)
 	}
 	if len(result.Facts) != 1 || result.Facts[0].Payload["warning_code"] != warningCodeMetadataTooLarge {
 		t.Fatalf("facts=%v, want one metadata_too_large warning", result.Facts)

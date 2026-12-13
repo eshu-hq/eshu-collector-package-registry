@@ -10,7 +10,7 @@
 set -euo pipefail
 : "${COMPONENT_HOME:?COMPONENT_HOME is not set: no grants recorded}"
 eshu="${ESHU:-eshu}"
-version="${1:-0.1.0}"
+version="${1:-0.2.0}"
 lifetime="${2:-720h}"
 for kind in \
   package_registry.package package_registry.package_version package_registry.package_dependency \

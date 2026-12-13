@@ -135,8 +135,8 @@ func completeResult(claim sdk.Claim, observedAt time.Time, facts []sdk.Fact, war
 }
 
 // partialResult builds the SDK result for a claim that retrieved evidence but
-// did not complete it: warning-only evidence with a warning status.
-func partialResult(claim sdk.Claim, observedAt time.Time, facts []sdk.Fact, freshnessHint string, latency time.Duration) sdk.Result {
+// emitted warnings (including truncation or incomplete metadata).
+func partialResult(claim sdk.Claim, observedAt time.Time, facts []sdk.Fact, warningCount int, freshnessHint string, latency time.Duration) sdk.Result {
 	return sdk.Result{
 		ProtocolVersion: sdk.ProtocolVersionV1Alpha1,
 		State:           sdk.ResultPartial,
@@ -150,7 +150,7 @@ func partialResult(claim sdk.Claim, observedAt time.Time, facts []sdk.Fact, fres
 		Statuses: []sdk.Status{{
 			Class:           sdk.StatusWarning,
 			Partial:         true,
-			WarningCount:    len(facts),
+			WarningCount:    warningCount,
 			FactCount:       len(facts),
 			SourceLatencyMS: latencyMillis(latency),
 		}},
