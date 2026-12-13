@@ -116,7 +116,7 @@ func (p HTTPMetadataProvider) fetchArtifactoryCatalog(ctx context.Context, targe
 	} else {
 		aqlURL := apiBase + "/api/search/aql"
 		sourceURI = aqlURL
-		query := fmt.Sprintf(`items.find({"repo":"%s"}).sort({"$desc":["modified"]}).limit(%d)`, escapeAQLString(repo), maxItems+1)
+		query := artifactoryAQLQuery(target.Base.Ecosystem, repo, maxItems+1)
 		body, _, _, err := p.doRequest(ctx, target, http.MethodPost, aqlURL, jsonMetadataAcceptHeader, "text/plain", []byte(query))
 		if err != nil {
 			return MetadataDocument{}, err
@@ -180,6 +180,19 @@ func artifactoryAPIBase(target FetchTarget) string {
 	return reg
 }
 
+// artifactoryAQLQuery builds the newest-first AQL item search for one repo.
+// For npm it keeps only tarballs outside the internal .npm index directory:
+// Artifactory rewrites .npm/<pkg>/package.json and per-version .json index
+// files on every publish, so an unfiltered newest-first window fills with
+// index files and pushes real package tarballs past the item limit.
+func artifactoryAQLQuery(ecosystem Ecosystem, repo string, limit int) string {
+	criteria := fmt.Sprintf(`"repo":"%s"`, escapeAQLString(repo))
+	if ecosystem == EcosystemNPM {
+		criteria += `,"path":{"$nmatch":".npm*"},"$or":[{"name":{"$match":"*.tgz"}},{"name":{"$match":"*.tar.gz"}}]`
+	}
+	return fmt.Sprintf(`items.find({%s}).sort({"$desc":["modified"]}).limit(%d)`, criteria, limit)
+}
+
 func escapeAQLString(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	return strings.ReplaceAll(s, `"`, `\"`)
@@ -222,9 +235,22 @@ func buildArtifactoryCatalogBundle(
 		latest   time.Time
 	}
 	grouped := map[string]*pkgAcc{}
+	var unparsed []string
 	for _, item := range items {
 		pkgName, namespace, version := parseArtifactoryArtifactCoords(target.Base.Ecosystem, item.Path, item.Name)
 		if pkgName == "" {
+			continue
+		}
+		// One item whose path yields a name the ecosystem rejects must not
+		// fail the whole claim at bound_metadata; it is dropped and named in
+		// a malformed_metadata warning so the result stays honest (partial).
+		if _, err := NormalizePackageIdentity(PackageIdentity{
+			Ecosystem: target.Base.Ecosystem,
+			Registry:  target.Base.Registry,
+			RawName:   pkgName,
+			Namespace: namespace,
+		}); err != nil {
+			unparsed = append(unparsed, strings.Trim(path.Join(item.Path, item.Name), "/"))
 			continue
 		}
 		key := namespace + "\x00" + pkgName
@@ -283,6 +309,15 @@ func buildArtifactoryCatalogBundle(
 	bundle := catalogBundle{
 		Hosting: []catalogHostingEntry{hosting},
 	}
+	if len(unparsed) > 0 {
+		bundle.Warnings = append(bundle.Warnings, catalogWarningEntry{
+			WarningKey:  "artifactory-unparsed:" + hosting.Repository,
+			WarningCode: warningCodeMalformedMetadata,
+			Severity:    "warning",
+			Message: fmt.Sprintf("artifactory catalog skipped %d items whose path does not yield a valid %s package name (first: %s)",
+				len(unparsed), target.Base.Ecosystem, unparsed[0]),
+		})
+	}
 	for i, k := range keys {
 		if i >= pkgLimit {
 			bundle.Warnings = append(bundle.Warnings, catalogWarningEntry{
@@ -331,6 +366,11 @@ func parseArtifactoryArtifactCoords(ecosystem Ecosystem, itemPath, fileName stri
 	}
 	cleanPath := strings.Trim(strings.TrimSpace(itemPath), "/")
 	parts := strings.Split(cleanPath, "/")
+	// Artifactory keeps per-repo internal indexes under dot directories
+	// (.npm, .pypi, .conan, .gems, ...); they are never package artifacts.
+	if strings.HasPrefix(parts[0], ".") && parts[0] != "." {
+		return "", "", ""
+	}
 
 	switch ecosystem {
 	case EcosystemMaven:
@@ -357,14 +397,16 @@ func parseArtifactoryArtifactCoords(ecosystem Ecosystem, itemPath, fileName stri
 		}
 		return art, ns, ver
 	case EcosystemNPM:
-		// Standard Artifactory npm layout: @scope/pkg/-/pkg-1.0.0.tgz OR pkg/-/pkg-1.0.0.tgz
-		if len(parts) >= 2 && parts[len(parts)-1] == "-" {
-			pkg := parts[len(parts)-2]
-			if len(parts) >= 3 && strings.HasPrefix(parts[len(parts)-3], "@") {
-				pkg = parts[len(parts)-3] + "/" + pkg
-			}
-			ver := extractTrailingVersion(base)
-			return pkg, "", ver
+		if !strings.HasSuffix(lowerName, ".tgz") && !strings.HasSuffix(lowerName, ".tar.gz") {
+			return "", "", ""
+		}
+		if pkg, ok := artifactoryNPMPackageFromPath(parts); ok {
+			return pkg, "", npmTarballVersion(pkg, base)
+		}
+		if strings.HasPrefix(parts[0], "@") {
+			// A scope directory without the /-/ tarball layout is not a
+			// package name; guessing "@scope" would fail npm identity.
+			return "", "", ""
 		}
 	}
 	if len(parts) > 0 && parts[0] != "" && parts[0] != "." {
@@ -378,6 +420,51 @@ func parseArtifactoryArtifactCoords(ecosystem Ecosystem, itemPath, fileName stri
 		return base[:idx], "", base[idx+1:]
 	}
 	return base, "", ""
+}
+
+// artifactoryNPMPackageFromPath reads the npm package name from the
+// Artifactory tarball folder. Remote caches and older locals use
+// pkg/-/ and @scope/pkg/-/; scoped local repos repeat the scope after the
+// dash, @scope/pkg/-/@scope/. The name follows the npm convention the rest of
+// the collector uses: "@scope/pkg" in the name with an empty namespace.
+func artifactoryNPMPackageFromPath(parts []string) (string, bool) {
+	n := len(parts)
+	switch {
+	case n >= 4 && parts[n-2] == "-" && strings.HasPrefix(parts[n-1], "@"):
+		scope, pkg := parts[n-4], parts[n-3]
+		if scope != parts[n-1] || !strings.HasPrefix(scope, "@") || len(scope) < 2 || pkg == "" {
+			return "", false
+		}
+		return scope + "/" + pkg, true
+	case n >= 2 && parts[n-1] == "-":
+		pkg := parts[n-2]
+		if pkg == "" || strings.HasPrefix(pkg, "@") {
+			return "", false
+		}
+		if n >= 3 && strings.HasPrefix(parts[n-3], "@") {
+			if len(parts[n-3]) < 2 {
+				return "", false
+			}
+			return parts[n-3] + "/" + pkg, true
+		}
+		return pkg, true
+	}
+	return "", false
+}
+
+// npmTarballVersion reads the version from an npm tarball base name, which
+// is <unscoped-name>-<version>. It strips the known name so names that hold
+// a dash and digit (for example "lib-2fa" in lib-2fa-1.0.0) keep their
+// version intact instead of reading "2fa-1.0.0".
+func npmTarballVersion(pkg, base string) string {
+	unscoped := pkg
+	if _, after, ok := strings.Cut(pkg, "/"); ok {
+		unscoped = after
+	}
+	if rest, ok := strings.CutPrefix(base, unscoped+"-"); ok && rest != "" {
+		return rest
+	}
+	return extractTrailingVersion(base)
 }
 
 func extractTrailingVersion(base string) string {
