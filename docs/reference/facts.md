@@ -1,6 +1,6 @@
 # Facts reference: package registry collector
 
-This table mirrors [manifest.yaml](../../manifest.yaml). The manifest
+This table mirrors [manifest.yaml](../../internal/collector/manifest.yaml). The manifest
 is the source of truth, so if you change one you need to update the
 other in the same change.
 

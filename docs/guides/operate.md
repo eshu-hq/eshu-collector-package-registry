@@ -22,8 +22,8 @@ class is the signal.
 ## Failure classes
 
 Terminal means a person needs to change something. Retryable means
-the host can try again later. These come from `failure.go` and the
-registry classes in `client.go`.
+the host can try again later. These come from `internal/collector/failure.go` and the
+registry classes in `internal/collector/client.go`.
 
 Terminal:
 
@@ -53,4 +53,4 @@ that parses as malformed also lands as partial with warnings rather
 than as a failed claim. A document past the 20 MiB cap is odder still:
 the error itself is the terminal class `registry_metadata_too_large`,
 but the claim normally completes with a single `metadata_too_large`
-warning fact instead of burning retries (see `source.go`).
+warning fact instead of burning retries (see `internal/collector/source.go`).

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	collector "github.com/eshu-hq/eshu-collector-package-registry"
+	collector "github.com/eshu-hq/eshu-collector-package-registry/internal/collector"
 )
 
 // testImageRef returns a digest-pinned reference that satisfies

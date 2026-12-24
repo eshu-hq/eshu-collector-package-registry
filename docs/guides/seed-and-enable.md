@@ -16,7 +16,7 @@ That writes `/component/collector` (mode 0755) and
 `COLLECTOR_IMAGE_REF`; the flag wins) stamps the deployed
 digest-pinned reference into the manifest's artifact entry, because an
 image can't embed its own digest. The repo manifest keeps the all-zero
-placeholder digest permanently, and `manifest_test.go` fails on a real
+placeholder digest permanently, and `internal/collector/manifest_test.go` fails on a real
 one, because the manifest is embedded in the binary and a committed
 digest could only ever describe an older build.
 `scripts/pin-digest.sh <repo:tag>` only prints the `repo@sha256:...`

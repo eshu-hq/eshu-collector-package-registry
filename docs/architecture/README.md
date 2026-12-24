@@ -21,9 +21,10 @@ adapter.
 
 - The binary under `cmd/` is the process adapter entry point. It also
   seeds itself into a component folder (`collector seed`).
-- The collector packages at the repo root hold config parsing, the
-  provider client, fact building, and failure classification.
-- `manifest.yaml` is embedded into the binary and declares identity,
+- The collector package under `internal/collector/` holds config
+  parsing, the provider client, fact building, and failure
+  classification. The repo root holds no Go sources.
+- `internal/collector/manifest.yaml` is embedded into the binary and declares identity,
   the fact list, and the core range. It keeps an all-zero placeholder
   image digest on purpose; the deployed digest is stamped at seed
   time (see [seed and enable](../guides/seed-and-enable.md)).

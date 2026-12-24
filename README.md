@@ -47,7 +47,7 @@ The host validates the result and owns claims and commits.
 | [Guides](docs/guides/README.md) | Seed and enable, operate, troubleshoot, release |
 | [Diagrams](docs/diagrams/README.md) | Every diagram, each with a text version |
 | [Example config](config.example.yaml) | A full activation with comments, ready to copy |
-| [Manifest](manifest.yaml) | Component identity, fact list, and the core version range |
+| [Manifest](internal/collector/manifest.yaml) | Component identity, fact list, and the core version range |
 | [Grant requests](grant.example.json) | The nine producer grants this component asks core for |
 | [Contributing](CONTRIBUTING.md) | The lane contract and the local check |
 

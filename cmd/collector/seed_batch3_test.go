@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	collector "github.com/eshu-hq/eshu-collector-package-registry"
+	collector "github.com/eshu-hq/eshu-collector-package-registry/internal/collector"
 )
 
 // TestSelectImageRefPrefersFlag pins the reference precedence: a non-empty

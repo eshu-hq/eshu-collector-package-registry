@@ -1,6 +1,6 @@
 # Configuration reference: package registry collector
 
-Start from the copyable [example config](../../config.example.yaml); component identity lives in the [manifest](../../manifest.yaml). For the facts these settings produce, see [facts](facts.md).
+Start from the copyable [example config](../../config.example.yaml); component identity lives in the [manifest](../../internal/collector/manifest.yaml). For the facts these settings produce, see [facts](facts.md).
 
 `config.example.yaml` is an activation config you can copy. The
 `config` map holds `targets` (one entry per feed), an optional
@@ -58,7 +58,7 @@ or 5% of the time left, and returns a `retryable` result with
 `limits.claimTimeoutSeconds` (default 300) is the only bound.
 
 Every per-HTTP-response metadata document is capped at a fixed
-20 MiB (`maxMetadataDocumentBytes` in `client.go`); a larger document
+20 MiB (`maxMetadataDocumentBytes` in `internal/collector/client.go`); a larger document
 completes `partial` with a `metadata_too_large` warning and no package
 evidence instead of burning retries.
 

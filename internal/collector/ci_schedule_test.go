@@ -37,7 +37,7 @@ type scheduleWorkflow struct {
 func TestCIScheduleFilesGovulncheckFindings(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile(".github/workflows/ci.yml")
+	raw, err := os.ReadFile(repoFile(t, ".github/workflows/ci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
