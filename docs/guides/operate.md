@@ -13,11 +13,11 @@ writes one JSON line per claim to stderr for local runs and tests, and
 the host's process runner drops the text.
 
 The in-tree collector emitted fetch spans and counters. This one has no
-equivalent and declares no `telemetry.metricsPrefix` (see
-`eshu-hq/eshu#9032`): a per-claim process whose stderr the host drops,
-reporting over an SDK result with no metrics field, simply has no
-channel to emit metrics under a declared prefix. So don't go looking
-for a dashboard; the failure class is the signal.
+equivalent and declares no `telemetry.metricsPrefix`: a per-claim
+process whose stderr the host drops, reporting over an SDK result with
+no metrics field, simply has no channel to emit metrics under a
+declared prefix. So don't go looking for a dashboard; the failure
+class is the signal.
 
 ## Failure classes
 

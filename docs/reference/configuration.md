@@ -4,22 +4,24 @@ Start from the copyable [example config](../../config.example.yaml); component i
 
 `config.example.yaml` is an activation config you can copy. The
 `config` map holds `targets` (one entry per feed), an optional
-`derive_from_owned_packages` block (npm and PyPI scope-derived
-targets, used when no explicit target matches), and an optional
-`limits` block. Unknown keys fail closed.
+`derive_from_owned_packages` block (scope-derived targets, used when
+no explicit target matches), and an optional `limits` block. Unknown
+keys fail closed.
 
 ## Target settings
 
 | Target key | What it does |
 | --- | --- |
-| `provider`, `ecosystem` | Feed flavour and package ecosystem, for example `npm`, `pypi`, `gomod`, `maven`, `nuget`, `cargo`, or `rubygems` |
+| `provider`, `ecosystem` | Feed flavour and package ecosystem, for example `npm`, `pypi`, `gomod`, `maven`, `nuget`, `cargo`, `composer`, or `rubygems` |
 | `registry`, `scope_id` | Registry address, and the stable feed identity recorded on every fact |
-| `packages` | Package names to read for this feed (optional in catalog `discovery_mode`) |
-| `package_limit`, `version_limit` | Most packages and newest semver/publish-time versions to keep (preserving dist-tag/pinned releases) |
+| `namespace` | Owner or group scope. Required for `discovery_mode: github_packages` (and `discovery_mode: catalog` with `provider: github_packages`/`github`, as the catalog owner; the claim fails without it) and for `maven` targets with `packages` (as the group id, with `packages` holding the artifact id) |
+| `source_uri` | Fallback provenance URI recorded on facts, sanitized. Collected documents record the sanitized fetched endpoint URI (`document.SourceURI`) when the provider supplies one; `source_uri` (falling back to `metadata_url`, then `api_url` / `catalog_url`, sanitized) is the fallback used when a provider omits `document.SourceURI` or on non-private pre-fetch/fetch warnings |
+| `packages` | Package names to read for this feed (optional in catalog `discovery_mode`; a native single-package target accepts at most one entry) |
+| `package_limit`, `version_limit` | Most packages and newest semver/publish-time versions to keep (preserving dist-tag/pinned releases). Each defaults to 20 when unset; `package_limit` must stay at or below 100 and `version_limit` at or below 200 |
 | `visibility` | `unknown` (the default), `public`, or `private`; anything else fails terminal with `invalid_config` |
 | `metadata_url`, `document_format` | Optional explicit metadata URL (live native/catalog discovery runs when omitted), and parser format (`native` or `artifactory_package`) |
-| `discovery_mode`, `repository`, `api_url`, `catalog_url`, `owner_type` | Optional catalog discovery settings (`artifactory_aql`, `artifactory_storage`, `github_packages`, or `catalog`) |
-| `auth_mode`, `bearer_token_env`, `username_env`, `password_env` | Optional `host_minted` auth mode (with top-level `host_github_app_token`) or environment variable names that hold registry credentials |
+| `discovery_mode`, `repository`, `api_url`, `catalog_url`, `owner_type` | Optional catalog discovery settings. `discovery_mode` allows `""` (single package), `"package"`, `"catalog"`, `"artifactory_aql"`, `"artifactory_storage"`, and `"github_packages"`; anything else fails with `invalid_config`. `github_packages` discovery supports only `npm`, `maven`, `nuget`, and `rubygems` ecosystems |
+| `auth_mode`, `bearer_token_env`, `username_env`, `password_env` | Optional credential mode. `auth_mode` allows `""` (unset), `"none"`, `"env"`, `"token_env"`, and `"host_minted"` (with top-level `host_github_app_token`); anything else fails with `invalid_config`. The `*_env` entries name environment variables that hold registry credentials |
 
 The optional top-level `host_github_app_token` block (`token`, `scope_id`)
 provides a host-minted bearer token when a target specifies
@@ -27,8 +29,15 @@ provides a host-minted bearer token when a target specifies
 
 The derived-targets block (`derive_from_owned_packages`) takes
 `enabled`, `ecosystems`, `package_limit`, and `version_limit`. It only
-kicks in for npm and PyPI when no explicit target matches the claim
-scope, and derived targets are public by construction.
+kicks in when no explicit target matches the claim scope, and derived
+targets are public by construction. `ecosystems` defaults to `[npm]`
+when empty; `package_limit` and `version_limit` each default to `1`.
+Derived scopes span `npm`, `pypi`, `gomod`, `maven`, `nuget`,
+`composer`, `rubygems`, and `cargo`. Seven of those fetch live
+metadata (explicit registry URLs for `npm` and `pypi`, native adapters
+for `gomod`, `maven`, `nuget`, `rubygems`, and `cargo`); `composer`
+has no native adapter, so a composer-derived scope completes `partial`
+with an `unsupported_metadata_source` warning and no package evidence.
 
 ## Credentials
 
@@ -48,12 +57,26 @@ or 5% of the time left, and returns a `retryable` result with
 `claim_deadline_exceeded` and no facts. With no deadline,
 `limits.claimTimeoutSeconds` (default 300) is the only bound.
 
-The other caps are `maxRecordsPerClaim`, `maxPayloadBytes` for one
-fact, and `maxResultBytes` for the whole result. A target with a large
-metadata window returns more than the host's default 4 MiB stdout cap,
-so raise `process.stdout_limit_bytes` and `limits.maxResultBytes`
-together. The collector fails terminal with `result_budget_exceeded`
-rather than letting the host drop an oversized result.
+Every per-HTTP-response metadata document is capped at a fixed
+20 MiB (`maxMetadataDocumentBytes` in `client.go`); a larger document
+completes `partial` with a `metadata_too_large` warning and no package
+evidence instead of burning retries.
+
+The other caps live in `limits` and accept both camelCase and
+snake_case keys (a claim fails when both spellings disagree):
+
+| Limit | Default | Hard ceiling |
+| --- | --- | --- |
+| `maxRecordsPerClaim` / `max_records_per_claim` | 50000 | 1000000 |
+| `maxPayloadBytes` / `max_payload_bytes` (one fact) | 1 MiB (1048576) | 16 MiB (16777216) |
+| `maxResultBytes` / `max_result_bytes` (whole result) | 3 MiB (3145728) | 256 MiB (268435456) |
+| `claimTimeoutSeconds` / `claim_timeout_seconds` | 300 | 3600 |
+
+A target with a large metadata window returns more than the host's
+default 4 MiB stdout cap, so raise `process.stdout_limit_bytes` and
+`limits.maxResultBytes` together. The collector fails terminal with
+`result_budget_exceeded` rather than letting the host drop an
+oversized result.
 
 ## Keeping the same identity when you switch
 

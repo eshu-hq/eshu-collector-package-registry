@@ -49,7 +49,10 @@ config:
       # statuses. Leave all three unset for a credential-free public feed.
       # bearer_token_env: PKGREG_TOKEN
   # derive_from_owned_packages resolves public package targets from the claim
-  # scope when no explicit target matches (npm and PyPI only).
+  # scope when no explicit target matches. Derived scopes span npm, pypi,
+  # gomod, maven, nuget, composer, rubygems, and cargo (defaulting to
+  # [npm] with limits of 1); composer has no native adapter and resolves
+  # to a partial result with an unsupported_metadata_source warning.
   derive_from_owned_packages:
     enabled: false
     ecosystems:
