@@ -73,4 +73,4 @@ spec:
         - reported
   # No telemetry section: the collector emits no metrics, so it declares
   # no component-owned metric prefix. The claim result's failure class is
-  # the operator signal; see the README section "Operator signals".
+  # the operator signal; see docs/guides/operate.md.

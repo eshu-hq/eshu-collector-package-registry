@@ -38,6 +38,9 @@ sequenceDiagram
   H->>H: validate and commit, or record the failure class
 ```
 
-Text version: the host sends a claim, the collector finds (or, for npm
-and PyPI, derives) the target, fetches one document, parses it, and
-returns facts for the host to validate and commit.
+Text version: the host sends a claim, the collector finds (or derives
+across npm, pypi, gomod, maven, nuget, composer, rubygems, and cargo)
+the target, fetches one document, parses it, and returns facts for the
+host to validate and commit. Composer has no native adapter and
+resolves to a partial result with an unsupported_metadata_source
+warning.
