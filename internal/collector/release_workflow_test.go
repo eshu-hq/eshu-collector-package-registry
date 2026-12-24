@@ -321,10 +321,10 @@ func TestReleaseMainHeadStepComparesTagCommitWithMainHead(t *testing.T) {
 
 	bash, err := exec.LookPath("bash")
 	if err != nil {
-		t.Skip("bash is not available")
+		t.Fatalf("bash is required: %v", err)
 	}
 	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not available")
+		t.Fatalf("git is required: %v", err)
 	}
 	step := mainHeadGateStep(t)
 

@@ -40,7 +40,7 @@ func TestReleaseVersionStepComparesTagWithManifest(t *testing.T) {
 
 	bash, err := exec.LookPath("bash")
 	if err != nil {
-		t.Skip("bash is not available")
+		t.Fatalf("bash is required: %v", err)
 	}
 	manifest := func(version string) string {
 		return "apiVersion: eshu.dev/v1alpha1\nmetadata:\n  id: dev.eshu.collector.package_registry\n  version: " + version + "\nspec:\n  version: 9.9.9\n"
@@ -96,7 +96,7 @@ func TestReleaseVersionStepAcceptsTheCheckedInManifest(t *testing.T) {
 
 	bash, err := exec.LookPath("bash")
 	if err != nil {
-		t.Skip("bash is not available")
+		t.Fatalf("bash is required: %v", err)
 	}
 	raw, err := os.ReadFile("manifest.yaml")
 	if err != nil {
