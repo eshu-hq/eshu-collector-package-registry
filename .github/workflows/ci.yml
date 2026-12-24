@@ -63,7 +63,7 @@ jobs:
               - 'go.mod'
               - 'go.sum'
               - '.golangci.yml'
-              - 'manifest.yaml'
+              - 'internal/collector/manifest.yaml'
               - 'testdata/**'
             fixtures:
               - 'testdata/**'
@@ -80,7 +80,7 @@ jobs:
             image:
               - 'Dockerfile'
               - '.dockerignore'
-              - 'manifest.yaml'
+              - 'internal/collector/manifest.yaml'
               - 'go.mod'
               - 'go.sum'
             workflows:
@@ -92,7 +92,7 @@ jobs:
               - '!go.mod'
               - '!go.sum'
               - '!.golangci.yml'
-              - '!manifest.yaml'
+              - '!internal/collector/manifest.yaml'
               - '!testdata/**'
               - '!**/*.json'
               - '!**/*.yaml'
@@ -138,14 +138,14 @@ jobs:
         test -s "$seed/manifest.yaml"
         test -f .dockerignore
         test -z "$(grep -E '^FROM ' Dockerfile | grep -v '@sha256:')"
-        grep -E -q 'image: .*@sha256:[0-9a-f]{64}' manifest.yaml
+        grep -E -q 'image: .*@sha256:[0-9a-f]{64}' internal/collector/manifest.yaml
         test "$(awk '/^go / {print $2}' go.mod)" = "$(grep -E -o 'golang:[0-9.]+' Dockerfile | head -1 | cut -d: -f2)"
       run-lint: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true' || needs.changes.outputs.workflows == 'true' || needs.changes.outputs.misc == 'true' }}
       run-test: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true' || needs.changes.outputs.fixtures == 'true' || needs.changes.outputs.workflows == 'true' || needs.changes.outputs.misc == 'true' }}
       run-race: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true' || needs.changes.outputs.workflows == 'true' || needs.changes.outputs.misc == 'true' }}
       run-shell: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.shell == 'true' }}
       run-boundary: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true' || needs.changes.outputs.workflows == 'true' || needs.changes.outputs.misc == 'true' }}
-      boundary-command: go test -count=1 -run TestImportBoundaryRejectsCoreAndCrossCollectorImports .
+      boundary-command: go test -count=1 -run TestImportBoundaryRejectsCoreAndCrossCollectorImports ./internal/collector
       run-govulncheck: ${{ github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.deps == 'true' }}
       run-gosec: ${{ github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true' || needs.changes.outputs.workflows == 'true' }}
       # Findings fail scheduled runs so the failure()-gated issue job

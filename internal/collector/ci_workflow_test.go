@@ -44,7 +44,7 @@ var pinnedAction = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+@[0-9a-f
 func TestCIWorkflowPinsActionsByCommitSHA(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile(".github/workflows/ci.yml")
+	raw, err := os.ReadFile(repoFile(t, ".github/workflows/ci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestCIWorkflowPinsActionsByCommitSHA(t *testing.T) {
 func TestGoCICallSurvivesSkippedChanges(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile(".github/workflows/ci.yml")
+	raw, err := os.ReadFile(repoFile(t, ".github/workflows/ci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func imageGoClauseProblems(cond string) []string {
 func TestImageLaneRunsOnGoSources(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile(".github/workflows/ci.yml")
+	raw, err := os.ReadFile(repoFile(t, ".github/workflows/ci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}

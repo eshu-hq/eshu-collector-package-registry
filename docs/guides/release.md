@@ -27,7 +27,7 @@ the protected `main` head, so a `v*` tag cut from any other commit
 publishes nothing. As defence in depth, restrict who can create `v*`
 tags with a tag ruleset limited to maintainers.
 
-1. Set `metadata.version` in `manifest.yaml` to the version you're
+1. Set `metadata.version` in `internal/collector/manifest.yaml` to the version you're
    releasing and merge that change to `main`. Then tag the merge
    commit and push the tag. The workflow refuses to publish unless the
    tag equals `v` plus that version (a `-pre-release` suffix on the tag

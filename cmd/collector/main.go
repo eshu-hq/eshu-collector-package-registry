@@ -18,7 +18,7 @@ import (
 	"os"
 	"time"
 
-	collector "github.com/eshu-hq/eshu-collector-package-registry"
+	collector "github.com/eshu-hq/eshu-collector-package-registry/internal/collector"
 )
 
 func main() {

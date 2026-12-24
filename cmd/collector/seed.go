@@ -15,7 +15,7 @@ import (
 	"regexp"
 	"strings"
 
-	collector "github.com/eshu-hq/eshu-collector-package-registry"
+	collector "github.com/eshu-hq/eshu-collector-package-registry/internal/collector"
 )
 
 const (

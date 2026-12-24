@@ -10,6 +10,6 @@ LICENSE
 *.md
 scripts
 testdata
-*_test.go
+**/*_test.go
 grant.example.json
 config.example.yaml

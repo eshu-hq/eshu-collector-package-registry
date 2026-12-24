@@ -258,7 +258,7 @@ const mainHeadGateStepName = "Require the tag to point at the protected main hea
 // tag's commit with the protected main head.
 func mainHeadGateStep(t *testing.T) workflowStep {
 	t.Helper()
-	raw, err := os.ReadFile(".github/workflows/release.yml")
+	raw, err := os.ReadFile(repoFile(t, ".github/workflows/release.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +281,7 @@ func mainHeadGateStep(t *testing.T) workflowStep {
 func TestReleaseWorkflowGatesTagOnMainHead(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile(".github/workflows/release.yml")
+	raw, err := os.ReadFile(repoFile(t, ".github/workflows/release.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +381,7 @@ func TestReleaseMainHeadStepComparesTagCommitWithMainHead(t *testing.T) {
 func TestReleaseWorkflowHoldsSafetyProperties(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile(".github/workflows/release.yml")
+	raw, err := os.ReadFile(repoFile(t, ".github/workflows/release.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}

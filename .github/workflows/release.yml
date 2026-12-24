@@ -68,7 +68,7 @@ jobs:
             /^metadata:/ { in_metadata = 1; next }
             /^[^[:space:]#]/ { in_metadata = 0 }
             in_metadata && /^  version:/ { print $2; exit }
-          ' manifest.yaml | tr -d "\"'\r")"
+          ' internal/collector/manifest.yaml | tr -d "\"'\r")"
           if [[ ! "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "manifest.yaml metadata.version is not MAJOR.MINOR.PATCH[-prerelease]" >&2
             exit 1

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	collector "github.com/eshu-hq/eshu-collector-package-registry"
+	collector "github.com/eshu-hq/eshu-collector-package-registry/internal/collector"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
 )
 

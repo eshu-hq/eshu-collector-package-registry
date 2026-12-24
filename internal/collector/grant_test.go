@@ -34,7 +34,7 @@ type producerGrant struct {
 func TestGrantExampleCoversExactlyTheManifestKinds(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile("grant.example.json")
+	raw, err := os.ReadFile(repoFile(t, "grant.example.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestGrantExampleCoversExactlyTheManifestKinds(t *testing.T) {
 func TestRecordGrantsScriptListsEveryManifestKind(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile("scripts/record-grants.sh")
+	raw, err := os.ReadFile(repoFile(t, "scripts/record-grants.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}

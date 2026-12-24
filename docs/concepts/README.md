@@ -66,7 +66,7 @@ repo only ships the request.
 
 It never publishes, installs, or runs packages, and it never stores
 anything itself. It never imports Eshu core internals
-(`go/internal/...`) or another collector, and `boundary_test.go` fails
+(`go/internal/...`) or another collector, and `internal/collector/boundary_test.go` fails
 the build if that changes. Beyond the SDK it uses only the standard
 library and YAML parsing. Secrets and unsanitised addresses stay out
 of facts, source URIs, logs, and statuses, always.
