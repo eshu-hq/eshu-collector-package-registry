@@ -5,46 +5,84 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	sdkseed "github.com/eshu-hq/eshu-sdk/collector/seed"
+
 	collector "github.com/eshu-hq/eshu-collector-package-registry/internal/collector"
 )
 
-// TestSelectImageRefPrefersFlag pins the reference precedence: a non-empty
-// flag wins over the environment, one trailing newline is trimmed from
-// either, and a lone newline counts as unset.
-func TestSelectImageRefPrefersFlag(t *testing.T) {
+const (
+	seededBinaryName   = sdkseed.DefaultBinaryName
+	seededManifestName = sdkseed.DefaultManifestName
+)
+
+// seed installs the executable and manifest through the shared SDK installer
+// and returns the hex SHA-256 of the seeded binary.
+func seed(dest string, executable string, manifest []byte) (string, error) {
+	report, err := sdkseed.Install(sdkseed.Options{Dest: dest, ExecutablePath: executable, Manifest: manifest})
+	if err != nil {
+		return "", err
+	}
+	return report.BinarySHA256, nil
+}
+
+// TestSDKSelectImageRefPrefersFlag pins the reference precedence: a
+// non-empty flag wins over the environment, one trailing newline is trimmed
+// from either, and a lone newline counts as unset.
+func TestSDKSelectImageRefPrefersFlag(t *testing.T) {
 	t.Parallel()
 
-	env := map[string]string{imageRefEnv: "env-ref"}
-	lookup := func(key string) string { return env[key] }
+	for name, tc := range map[string]struct{ flag, env, want string }{
+		"flag wins":            {"flag-ref", "env-ref", "flag-ref"},
+		"flag newline trimmed": {"flag-ref\n", "env-ref", "flag-ref"},
+		"empty flag uses env":  {"", "env-ref", "env-ref"},
+		"lone newline flag":    {"\n", "env-ref", "env-ref"},
+		"env newline trimmed":  {"", "env-ref\n", "env-ref"},
+		"nothing set":          {"", "", ""},
+	} {
+		if got := sdkseed.SelectImageRef(tc.flag, tc.env); got != tc.want {
+			t.Errorf("%s: SelectImageRef(%q, %q) = %q, want %q", name, tc.flag, tc.env, got, tc.want)
+		}
+	}
+}
 
-	if got := selectImageRef("flag-ref", lookup); got != "flag-ref" {
-		t.Fatalf("selectImageRef(flag) = %q, want the flag value", got)
+// TestRunSeedReadsTheImageRefFromTheEnvironment proves the command passes
+// the process environment through: COLLECTOR_IMAGE_REF stamps the manifest
+// and the flag still wins over it.
+func TestRunSeedReadsTheImageRefFromTheEnvironment(t *testing.T) {
+	t.Parallel()
+
+	envImage := testImageRef()
+	flagImage := "ghcr.io/eshu-hq/eshu-collector-package-registry@sha256:" + strings.Repeat("cd", 32)
+	lookup := func(key string) string {
+		if key == sdkseed.ImageRefEnv {
+			return envImage + "\n"
+		}
+		return ""
 	}
-	if got := selectImageRef("flag-ref\n", lookup); got != "flag-ref" {
-		t.Fatalf("selectImageRef(flag with newline) = %q, want the newline trimmed", got)
-	}
-	if got := selectImageRef("", lookup); got != "env-ref" {
-		t.Fatalf("selectImageRef(empty flag) = %q, want the environment value", got)
-	}
-	if got := selectImageRef("\n", lookup); got != "env-ref" {
-		t.Fatalf("selectImageRef(lone newline flag) = %q, want the environment value", got)
-	}
-	env[imageRefEnv] = "env-ref\n"
-	if got := selectImageRef("", lookup); got != "env-ref" {
-		t.Fatalf("selectImageRef() = %q, want the environment newline trimmed", got)
-	}
-	if got := selectImageRef("", nil); got != "" {
-		t.Fatalf("selectImageRef(nil lookup) = %q, want empty", got)
-	}
-	if got := selectImageRef("", func(string) string { return "" }); got != "" {
-		t.Fatalf("selectImageRef(unset env) = %q, want empty", got)
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"environment":   {nil, envImage},
+		"flag over env": {[]string{"--image-ref", flagImage}, flagImage},
+	} {
+		dest := t.TempDir()
+		if err := runSeed(append([]string{"--dest", dest}, tc.args...), io.Discard, lookup); err != nil {
+			t.Fatalf("%s: runSeed() error = %v", name, err)
+		}
+		manifest, err := os.ReadFile(filepath.Join(dest, seededManifestName))
+		if err != nil {
+			t.Fatalf("%s: seeded manifest missing: %v", name, err)
+		}
+		if !strings.Contains(string(manifest), "image: "+tc.want+"\n") {
+			t.Errorf("%s: manifest does not carry %q", name, tc.want)
+		}
 	}
 }
 
@@ -103,54 +141,44 @@ func TestSeedCopiesExecutableAndManifest(t *testing.T) {
 	}
 }
 
-// TestWriteAtomicFailsClosed pins the atomic-write guards: a writer error
-// leaves no target behind, and an unwritable directory fails before any
-// partial file is visible.
-func TestWriteAtomicFailsClosed(t *testing.T) {
+// TestSeedIsIdempotentAndRepairsDrift pins the init-container contract the
+// shared installer owns: a second run reports both files unchanged, a drifted
+// manifest is replaced, and no temp file is left behind.
+func TestSeedIsIdempotentAndRepairsDrift(t *testing.T) {
 	t.Parallel()
 
-	target := filepath.Join(t.TempDir(), "out.yaml")
-	boom := errors.New("boom")
-	if err := writeAtomic(target, 0o644, func(io.Writer) error { return boom }); err == nil {
-		t.Fatal("writeAtomic() must surface the writer error")
+	source := filepath.Join(t.TempDir(), "fake-collector")
+	if err := os.WriteFile(source, []byte("binary-v1"), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if _, statErr := os.Stat(target); !os.IsNotExist(statErr) {
-		t.Fatal("writeAtomic() must leave no target behind after a writer error")
-	}
-	missingDirTarget := filepath.Join(t.TempDir(), "no-such-dir", "out.yaml")
-	if err := writeAtomic(missingDirTarget, 0o644, func(w io.Writer) error {
-		_, err := w.Write([]byte("x"))
-		return err
-	}); err == nil {
-		t.Fatal("writeAtomic() must fail when the target directory does not exist")
-	}
-}
+	dest := filepath.Join(t.TempDir(), "component")
+	opts := sdkseed.Options{Dest: dest, ExecutablePath: source, Manifest: collector.ManifestYAML}
 
-// TestWriteAtomicRoundTrip pins the success path: the bytes land intact with
-// the requested mode.
-func TestWriteAtomicRoundTrip(t *testing.T) {
-	t.Parallel()
-
-	target := filepath.Join(t.TempDir(), "out.yaml")
-	if err := writeAtomic(target, 0o644, func(w io.Writer) error {
-		_, err := w.Write([]byte("manifest-bytes"))
-		return err
-	}); err != nil {
-		t.Fatalf("writeAtomic() error = %v", err)
+	first, err := sdkseed.Install(opts)
+	if err != nil || !first.BinaryChanged || !first.ManifestChanged {
+		t.Fatalf("first Install() = %+v, %v, want both files changed", first, err)
 	}
-	got, err := os.ReadFile(target)
-	if err != nil {
-		t.Fatalf("atomic target missing: %v", err)
+	second, err := sdkseed.Install(opts)
+	if err != nil || second.BinaryChanged || second.ManifestChanged {
+		t.Fatalf("second Install() = %+v, %v, want both files unchanged", second, err)
 	}
-	if string(got) != "manifest-bytes" {
-		t.Fatalf("writeAtomic() bytes = %q, want the written content", got)
+	if err := os.WriteFile(filepath.Join(dest, seededManifestName), []byte("drift"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	info, err := os.Stat(target)
-	if err != nil {
-		t.Fatalf("atomic target stat: %v", err)
+	repaired, err := sdkseed.Install(opts)
+	if err != nil || repaired.BinaryChanged || !repaired.ManifestChanged {
+		t.Fatalf("repair Install() = %+v, %v, want only the manifest changed", repaired, err)
 	}
-	if info.Mode().Perm() != 0o644 {
-		t.Fatalf("writeAtomic() mode = %o, want 644", info.Mode().Perm())
+	restored, err := os.ReadFile(filepath.Join(dest, seededManifestName))
+	if err != nil || !bytes.Equal(restored, collector.ManifestYAML) {
+		t.Fatalf("a drifted manifest was not restored (read error = %v)", err)
+	}
+	if info, err := os.Stat(filepath.Join(dest, seededManifestName)); err != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("manifest stat = %v, %v, want mode 0644", info, err)
+	}
+	leftovers, err := filepath.Glob(filepath.Join(dest, ".*.seed-*"))
+	if err != nil || len(leftovers) != 0 {
+		t.Fatalf("seed left temp files behind: %v (glob error = %v)", leftovers, err)
 	}
 }
 

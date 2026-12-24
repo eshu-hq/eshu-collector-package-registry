@@ -177,3 +177,25 @@ func TestFreshnessHintIsStableAndDriftSensitive(t *testing.T) {
 		t.Fatal("payload drift must mint a new freshness hint")
 	}
 }
+
+// TestParseRequestProtocolVersionUsesSharedCheck pins the protocol gate the
+// shared stdio.RequireProtocol owns: surrounding whitespace is tolerated, and
+// a skewed or missing version is refused with the version named in the error.
+func TestParseRequestProtocolVersionUsesSharedCheck(t *testing.T) {
+	t.Parallel()
+
+	set := func(version string) func(map[string]any) {
+		return func(raw map[string]any) { raw["protocol_version"] = version }
+	}
+	accepted := " " + sdk.ProtocolVersionV1Alpha1 + "\t"
+	if _, err := ParseRequest(strings.NewReader(encodeTestRequest(t, validRequestClaim(), set(accepted)))); err != nil {
+		t.Fatalf("ParseRequest(padded protocol) error = %v, want accepted", err)
+	}
+	for _, version := range []string{"collector-sdk/v2", ""} {
+		_, err := ParseRequest(strings.NewReader(encodeTestRequest(t, validRequestClaim(), set(version))))
+		want := `protocol_version "` + version + `" is unsupported`
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("ParseRequest(protocol %q) error = %v, want containing %q", version, err, want)
+		}
+	}
+}
