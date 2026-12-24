@@ -14,8 +14,8 @@ keys fail closed.
 | --- | --- |
 | `provider`, `ecosystem` | Feed flavour and package ecosystem, for example `npm`, `pypi`, `gomod`, `maven`, `nuget`, `cargo`, `composer`, or `rubygems` |
 | `registry`, `scope_id` | Registry address, and the stable feed identity recorded on every fact |
-| `namespace` | Owner or group scope. Required for `discovery_mode: github_packages` (the catalog owner; the claim fails without it) and for `maven` (the group id, unless `packages[0]` carries it as `group:artifact`) |
-| `source_uri` | Provenance URI recorded on facts. Falls back to `metadata_url`, then `api_url`, when unset |
+| `namespace` | Owner or group scope. Required for `discovery_mode: github_packages` (and `discovery_mode: catalog` with `provider: github_packages`/`github`, as the catalog owner; the claim fails without it) and for `maven` targets with `packages` (as the group id, with `packages` holding the artifact id) |
+| `source_uri` | Fallback provenance URI recorded on facts, sanitized. Collected documents record the sanitized fetched endpoint URI (`document.SourceURI`) when the provider supplies one; `source_uri` (falling back to `metadata_url`, then `api_url` / `catalog_url`, sanitized) is the fallback used when a provider omits `document.SourceURI` or on non-private pre-fetch/fetch warnings |
 | `packages` | Package names to read for this feed (optional in catalog `discovery_mode`; a native single-package target accepts at most one entry) |
 | `package_limit`, `version_limit` | Most packages and newest semver/publish-time versions to keep (preserving dist-tag/pinned releases). Each defaults to 20 when unset; `package_limit` must stay at or below 100 and `version_limit` at or below 200 |
 | `visibility` | `unknown` (the default), `public`, or `private`; anything else fails terminal with `invalid_config` |
