@@ -1,7 +1,5 @@
 # eshu-collector-package-registry
 
-Status: pre-release. Please don't rely on it in production yet.
-
 In a nutshell: this collector reads package details (names, versions,
 dependencies) from one package feed and hands Eshu a checked summary
 of what it found. Eshu is the core system, and a collector is a small
@@ -51,7 +49,6 @@ The host validates the result and owns claims and commits.
 | [Example config](config.example.yaml) | A full activation with comments, ready to copy |
 | [Manifest](manifest.yaml) | Component identity, fact list, and the core version range |
 | [Grant requests](grant.example.json) | The nine producer grants this component asks core for |
-| [Epic 7 closeout](docs/epic-7-closeout.md) | Maintainer history: the CI-gates closeout evidence, kept for the record |
 | [Contributing](CONTRIBUTING.md) | The lane contract and the local check |
 
 ## Related repos
@@ -76,8 +73,8 @@ The host validates the result and owns claims and commits.
 
 ## Contributing, security, and license
 
-[CONTRIBUTING.md](CONTRIBUTING.md) covers the details. There's no
-separate security policy file yet, so please report a suspected
-vulnerability, or any way a secret or unsanitised address could slip
-into a fact, to the maintainers privately instead of opening a public
-issue. MIT, in [LICENSE](LICENSE).
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the details. To report a
+suspected vulnerability, or any way a secret or unsanitised address
+could slip into a fact, use [GitHub Private Vulnerability Reporting](https://github.com/eshu-hq/eshu/security/advisories/new)
+instead of opening a public issue, per the org [SECURITY.md](https://github.com/eshu-hq/.github/blob/main/SECURITY.md).
+MIT, in [LICENSE](LICENSE).

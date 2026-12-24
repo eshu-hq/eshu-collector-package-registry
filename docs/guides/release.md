@@ -11,7 +11,7 @@ make ci   # vet + lint + format + tidy + 500-line cap + build + test + race
 
 `make ci` is the full local check CI runs (`.github/workflows/ci.yml`,
 reported as `go-ci / ci-complete`). See `CONTRIBUTING.md` for the lane
-contract. It needs Go 1.26.10 or newer, and `go.mod` is the version of
+contract. It needs Go 1.26.12 or newer, and `go.mod` is the version of
 record.
 
 Releasing works like this. `.github/workflows/release.yml` runs on

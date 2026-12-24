@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2025-2026 eshu-hq
 
-// Package collector is the Eshu package-registry collector, extracted from
-// the Eshu core repository (eshu-hq/eshu#8862).
+// Package collector is the Eshu package-registry collector.
 //
+
 // It runs through the Eshu component-extension host with the process runner:
 // the host passes one bounded collector-sdk/v1alpha1 request on stdin and the
 // collector returns one result on stdout. A claim names one package-registry
@@ -14,8 +14,10 @@
 // JSON and the Artifactory package wrapper), bounds versions newest-first by
 // semver and publish time while preserving dist-tag/pinned releases, and emits
 // the nine core package_registry.* facts through factschema/packageregistry/v1.
-// It holds no producer authority until its reviewed cutover.
+// The host issues a producer grant per fact kind before the component is
+// enabled; without a live grant the host refuses the facts.
 //
+
 // Boundary: this package imports only the published SDK modules
 // (eshu-sdk/collector, eshu-sdk/factschema), the standard library, and its
 // own internal helpers. It never imports go/internal, another collector
