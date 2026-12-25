@@ -236,7 +236,7 @@ func versionLimitWarnings(
 			WarningKey:          "version-limit:" + packageID,
 			WarningCode:         "version_limit_truncated",
 			Severity:            "warning",
-			Message:             fmt.Sprintf("metadata emitted %d versions; kept newest %d due to version_limit %d", count, target.VersionLimit, target.VersionLimit),
+			Message:             fmt.Sprintf("metadata emitted %d versions; kept %d (pinned/latest-tag first, then newest) due to version_limit %d", count, target.VersionLimit, target.VersionLimit),
 			Package:             &warningPackage,
 			ScopeID:             packageObservation.ScopeID,
 			GenerationID:        packageObservation.GenerationID,

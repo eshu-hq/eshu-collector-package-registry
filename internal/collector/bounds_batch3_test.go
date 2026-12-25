@@ -4,6 +4,7 @@
 package collector
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -88,6 +89,101 @@ func TestBoundedParsedMetadataTruncatesVersionsWithWarning(t *testing.T) {
 	}
 	if len(bounded.Hosting) != 1 {
 		t.Fatalf("hosting=%d, want the hosting records passed through", len(bounded.Hosting))
+	}
+}
+
+// TestBoundedParsedMetadataPinnedOlderVersionWarningText pins the truncation
+// warning text when pinned/latest-tag older versions are kept ahead of newer
+// unpinned versions: the message must describe pinned/latest-tag-first then
+// newest selection instead of claiming strictly the newest N were kept.
+func TestBoundedParsedMetadataPinnedOlderVersionWarningText(t *testing.T) {
+	t.Parallel()
+
+	leftPad := npmBatchIdentity("left-pad")
+	stamp := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
+	makeVersion := func(ver string, published time.Time, pinned, isLatest bool) PackageVersionObservation {
+		return PackageVersionObservation{
+			Package:             leftPad,
+			Version:             ver,
+			PublishedAt:         published,
+			Pinned:              pinned,
+			IsLatestTag:         isLatest,
+			ScopeID:             "npm://registry.npmjs.org/left-pad",
+			GenerationID:        "generation-1",
+			CollectorInstanceID: "package-registry-qa",
+			ObservedAt:          stamp,
+		}
+	}
+
+	cases := []struct {
+		name     string
+		versions []PackageVersionObservation
+		wantKept []string
+	}{
+		{
+			name: "latest_tag_older_plus_newest_regular",
+			versions: []PackageVersionObservation{
+				makeVersion("0.5.0", time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC), true, true),
+				makeVersion("1.0.0", time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC), false, false),
+				makeVersion("2.0.0", time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), false, false),
+				makeVersion("3.0.0", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), false, false),
+			},
+			wantKept: []string{"3.0.0", "0.5.0"},
+		},
+		{
+			name: "pinned_older_versions_fill_limit",
+			versions: []PackageVersionObservation{
+				makeVersion("0.5.0", time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC), true, true),
+				makeVersion("0.8.0", time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC), true, false),
+				makeVersion("2.0.0", time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), false, false),
+				makeVersion("3.0.0", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), false, false),
+			},
+			wantKept: []string{"0.8.0", "0.5.0"},
+		},
+	}
+
+	const wantMessage = "metadata emitted 4 versions; kept 2 (pinned/latest-tag first, then newest) due to version_limit 2"
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			parsed := ParsedMetadata{
+				Packages: []PackageObservation{{
+					Identity:            leftPad,
+					ScopeID:             "npm://registry.npmjs.org/left-pad",
+					GenerationID:        "generation-1",
+					CollectorInstanceID: "package-registry-qa",
+					ObservedAt:          stamp,
+				}},
+				Versions: tc.versions,
+			}
+			bounded, err := boundedParsedMetadata(npmBatchTarget(nil, 20, 2), parsed)
+			if err != nil {
+				t.Fatalf("boundedParsedMetadata() error = %v", err)
+			}
+			if len(bounded.Versions) != len(tc.wantKept) {
+				t.Fatalf("kept %d versions, want %d (%v)", len(bounded.Versions), len(tc.wantKept), tc.wantKept)
+			}
+			for i, wantVer := range tc.wantKept {
+				if bounded.Versions[i].Version != wantVer {
+					t.Fatalf("bounded.Versions[%d] = %q, want %q", i, bounded.Versions[i].Version, wantVer)
+				}
+			}
+			if len(bounded.Warnings) != 1 {
+				t.Fatalf("warnings = %+v, want 1 warning", bounded.Warnings)
+			}
+			warning := bounded.Warnings[0]
+			if warning.WarningCode != "version_limit_truncated" || warning.Severity != "warning" {
+				t.Fatalf("warning code/severity = (%q, %q), want (%q, %q)",
+					warning.WarningCode, warning.Severity, "version_limit_truncated", "warning")
+			}
+			if strings.Contains(warning.Message, "kept newest") {
+				t.Fatalf("Message = %q must not claim strictly newest versions were kept", warning.Message)
+			}
+			if warning.Message != wantMessage {
+				t.Fatalf("Message = %q, want %q", warning.Message, wantMessage)
+			}
+		})
 	}
 }
 
