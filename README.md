@@ -1,12 +1,13 @@
 # eshu-collector-package-registry
 
-In a nutshell: this collector reads package details (names, versions,
-dependencies) from one package feed and hands Eshu a checked summary
-of what it found. Eshu is the core system, and a collector is a small
-helper that reads one outside system and turns what it finds into
-facts, which are small typed records. It fetches one bounded metadata
-document per claim and parses it. It never publishes, installs, or
-runs a package.
+This collector reads package metadata (packages, versions, dependencies,
+artifacts, and source or vulnerability hints) from one package registry
+feed per claim and returns typed facts to Eshu's host process. Within
+Eshu's end-to-end supply-chain context graph, these facts connect
+published package versions and dependency trees back to source
+repositories, build artifacts, and downstream consumers across the
+organization. It fetches bounded HTTPS metadata only and never
+publishes, installs, or runs packages.
 
 ```mermaid
 flowchart LR
@@ -35,6 +36,26 @@ reads one result from stdout: `collector --sdk-stdio`.
 The collector gets no Postgres, graph, queue, lease, or workflow handle.
 The host validates the result and owns claims and commits.
 
+## Required permissions and least-privilege token scopes
+
+The collector performs read-only metadata requests and never needs
+publish, write, delete, or admin permissions.
+
+| Target type | Authentication | Minimum scope / permission |
+| --- | --- | --- |
+| Public feeds (`npm`, `pypi`, `gomod`, `maven`, `nuget`, `cargo`, `rubygems`, and `derive_from_owned_packages`) | None (leave `auth_mode` and `*_env` keys unset, or set `auth_mode: none`) | Unauthenticated HTTPS `GET` |
+| Private native feeds or explicit `metadata_url` (private npm, PyPI, Maven, Go proxy, NuGet, Cargo, RubyGems) | Optional read-only token via `bearer_token_env`, or HTTP Basic via `username_env` and `password_env` (`auth_mode: env` or `token_env`) | Read access to package metadata endpoints (`HTTP GET`) |
+| GitHub Packages catalog (`discovery_mode: github_packages` or `catalog`, for `npm`, `maven`, `nuget`, `rubygems`) | `bearer_token_env` or `auth_mode: host_minted` (with `host_github_app_token`) | `read:packages` (PAT) or GitHub App Packages: Read |
+| JFrog Artifactory catalog (`discovery_mode: artifactory_aql`, `artifactory_storage`, or `catalog`) | `bearer_token_env` or `username_env` and `password_env` | Repository Read (plus AQL search read for `artifactory_aql`, which issues `POST /api/search/aql`) |
+
+Credentials are read from worker environment variables (never written
+into config files), attached only to the configured target host over
+the expected scheme, stripped on cross-host redirects, and omitted from
+facts, source URIs, logs, and status errors. Within Eshu, all nine
+emitted fact kinds require core producer grants scoped to collector
+kind `package_registry` (see [grant.example.json](grant.example.json)
+and [configuration](docs/reference/configuration.md#credentials)).
+
 ## Documentation
 
 | Page | What's in it |
@@ -44,7 +65,10 @@ The host validates the result and owns claims and commits.
 | [Concepts](docs/concepts/README.md) | What it does, the facts story, identity and grants, and what it never does |
 | [Configuration](docs/reference/configuration.md) | Every setting, credentials, limits, and identity on a switch |
 | [Facts](docs/reference/facts.md) | The fact kinds, schemas, and confidence, mirroring the manifest |
-| [Guides](docs/guides/README.md) | Seed and enable, operate, troubleshoot, release |
+| [Seed and enable](docs/guides/seed-and-enable.md) | Installing the image into a component folder and getting an activation live |
+| [Operate](docs/guides/operate.md) | Day-to-day signals: what the host shows you and every failure class |
+| [Troubleshoot](docs/guides/troubleshoot.md) | When a claim keeps failing and you only have a class to go on |
+| [Release](docs/guides/release.md) | Building, testing, tagging, and verifying a published image |
 | [Diagrams](docs/diagrams/README.md) | Every diagram, each with a text version |
 | [Example config](config.example.yaml) | A full activation with comments, ready to copy |
 | [Manifest](internal/collector/manifest.yaml) | Component identity, fact list, and the core version range |
@@ -53,12 +77,15 @@ The host validates the result and owns claims and commits.
 
 ## Related repos
 
+- [Eshu documentation](https://github.com/eshu-hq/eshu/blob/main/docs/public/index.md)
+  is the central documentation hub for Eshu core, collectors, and the
+  supply-chain context graph.
 - [Eshu core](https://github.com/eshu-hq/eshu) is the host that runs
   this collector, including the
   [SDK compatibility](https://github.com/eshu-hq/eshu/blob/main/docs/public/extend/sdk-compatibility.md)
   page the pins come from.
 - [eshu-sdk](https://github.com/eshu-hq/eshu-sdk) holds the SDK modules
-  in `go.mod` here: `collector v0.2.0-rc.4`, `factschema v0.1.0-rc.24`,
+  in `go.mod` here: `collector v0.2.0`, `factschema v0.1.0`,
   on Go `1.26.12` (full table in [configuration](docs/reference/configuration.md)).
 - [eshu-deploy](https://github.com/eshu-hq/eshu-deploy) is related
   reading for deployment examples only. It isn't a dependency, and
