@@ -8,124 +8,7 @@ import (
 	"testing"
 )
 
-// TestNormalizeNPMNameCoversScopesAndErrors pins scoped, unscoped, and
-// malformed npm names: scope extraction, case folding, and the
-// @scope/name requirement.
-func TestNormalizeNPMNameCoversScopesAndErrors(t *testing.T) {
-	t.Parallel()
-
-	name, namespace, err := normalizeNPMName("Left-Pad")
-	if err != nil {
-		t.Fatalf("normalizeNPMName(unscoped) error = %v", err)
-	}
-	if name != "left-pad" || namespace != "" {
-		t.Fatalf("normalizeNPMName(unscoped) = (%q, %q), want (%q, %q)", name, namespace, "left-pad", "")
-	}
-
-	name, namespace, err = normalizeNPMName("@Scope/Name")
-	if err != nil {
-		t.Fatalf("normalizeNPMName(scoped) error = %v", err)
-	}
-	if name != "@scope/name" || namespace != "scope" {
-		t.Fatalf("normalizeNPMName(scoped) = (%q, %q), want (%q, %q)", name, namespace, "@scope/name", "scope")
-	}
-
-	for _, raw := range []string{"@scope", "@/name", "@scope/", "@scope/ ", "@"} {
-		if _, _, err := normalizeNPMName(raw); err == nil {
-			t.Fatalf("normalizeNPMName(%q) = nil error, want @scope/name error", raw)
-		}
-	}
-}
-
-// TestNormalizeTwoSegmentNameCoversComposerShapes pins composer identity
-// assembly: split on first slash when no namespace is given, errors for
-// missing segments, prefix passthrough, and namespace prepending.
-func TestNormalizeTwoSegmentNameCoversComposerShapes(t *testing.T) {
-	t.Parallel()
-
-	name, namespace, err := normalizeTwoSegmentName("Vendor/Pkg", "", "composer")
-	if err != nil {
-		t.Fatalf("normalizeTwoSegmentName(split) error = %v", err)
-	}
-	if name != "vendor/pkg" || namespace != "vendor" {
-		t.Fatalf("normalizeTwoSegmentName(split) = (%q, %q), want (%q, %q)", name, namespace, "vendor/pkg", "vendor")
-	}
-
-	for _, raw := range []string{"single", "/pkg", "vendor/", "/"} {
-		if _, _, err := normalizeTwoSegmentName(raw, "", "composer"); err == nil {
-			t.Fatalf("normalizeTwoSegmentName(%q, no namespace) = nil error, want namespace/name error", raw)
-		}
-	}
-
-	name, namespace, err = normalizeTwoSegmentName("VENDOR/Pkg", "Vendor", "composer")
-	if err != nil {
-		t.Fatalf("normalizeTwoSegmentName(prefixed) error = %v", err)
-	}
-	if name != "vendor/pkg" || namespace != "vendor" {
-		t.Fatalf("normalizeTwoSegmentName(prefixed) = (%q, %q), want (%q, %q)", name, namespace, "vendor/pkg", "vendor")
-	}
-
-	name, namespace, err = normalizeTwoSegmentName("Other", "Vendor", "composer")
-	if err != nil {
-		t.Fatalf("normalizeTwoSegmentName(prepend) error = %v", err)
-	}
-	if name != "vendor/other" || namespace != "vendor" {
-		t.Fatalf("normalizeTwoSegmentName(prepend) = (%q, %q), want (%q, %q)", name, namespace, "vendor/other", "vendor")
-	}
-}
-
-// TestNormalizeSwiftNameCoversRegistryShapes pins swift normalization:
-// registry-derived namespaces, .git trimming, namespace-prefix stripping,
-// last-segment selection, and both blank errors.
-func TestNormalizeSwiftNameCoversRegistryShapes(t *testing.T) {
-	t.Parallel()
-
-	name, namespace, err := normalizeSwiftName("MyLib", "github.com/Example/Repo.git")
-	if err != nil {
-		t.Fatalf("normalizeSwiftName(basic) error = %v", err)
-	}
-	if name != "mylib" || namespace != "github.com/example/repo" {
-		t.Fatalf("normalizeSwiftName(basic) = (%q, %q), want (%q, %q)", name, namespace, "mylib", "github.com/example/repo")
-	}
-
-	name, namespace, err = normalizeSwiftName("github.com/acme/widget/widget.git", "github.com/Acme/Widget")
-	if err != nil {
-		t.Fatalf("normalizeSwiftName(prefixed) error = %v", err)
-	}
-	if name != "widget" || namespace != "github.com/acme/widget" {
-		t.Fatalf("normalizeSwiftName(prefixed) = (%q, %q), want (%q, %q)", name, namespace, "widget", "github.com/acme/widget")
-	}
-
-	name, namespace, err = normalizeSwiftName("other/org/thing", "github.com/acme/widget")
-	if err != nil {
-		t.Fatalf("normalizeSwiftName(nested) error = %v", err)
-	}
-	if name != "thing" || namespace != "github.com/acme/widget" {
-		t.Fatalf("normalizeSwiftName(nested) = (%q, %q), want (%q, %q)", name, namespace, "thing", "github.com/acme/widget")
-	}
-
-	if _, _, err := normalizeSwiftName("mylib", ""); err == nil {
-		t.Fatal("normalizeSwiftName(blank namespace) = nil error, want error")
-	}
-	if _, _, err := normalizeSwiftName("", "github.com/acme/widget"); err == nil {
-		t.Fatal("normalizeSwiftName(blank name) = nil error, want error")
-	}
-	name, namespace, err = normalizeSwiftName("github.com/acme/widget", "github.com/acme/widget")
-	if err != nil {
-		t.Fatalf("normalizeSwiftName(namespace-only name) error = %v", err)
-	}
-	if name != "widget" || namespace != "github.com/acme/widget" {
-		t.Fatalf("normalizeSwiftName(namespace-only name) = (%q, %q), want (%q, %q)",
-			name, namespace, "widget", "github.com/acme/widget")
-	}
-	for _, raw := range []string{".git", "/"} {
-		if _, _, err := normalizeSwiftName(raw, "github.com/acme/widget"); err == nil {
-			t.Fatalf("normalizeSwiftName(%q) = nil error, want blank-name error", raw)
-		}
-	}
-}
-
-// TestNormalizeComposerAndSwiftEndToEnd pins the normalizeName dispatch for
+// TestNormalizeComposerAndSwiftEndToEnd pins the SDK normalize dispatch for
 // the composer and swift branches through the public Normalize entry point.
 func TestNormalizeComposerAndSwiftEndToEnd(t *testing.T) {
 	t.Parallel()
@@ -161,17 +44,20 @@ func TestNormalizeComposerAndSwiftEndToEnd(t *testing.T) {
 	}
 }
 
-// TestPackageIDForCoversEcosystemShapes pins every packageIDFor branch:
-// maven group coordinates, swift registry-free IDs, hex with and without an
-// organization, and the default registry/name form.
-func TestPackageIDForCoversEcosystemShapes(t *testing.T) {
+// TestPackageIDShapesThroughNormalize pins the SDK package-ID shapes through
+// the public Normalize entry point: maven group coordinates, swift
+// registry-free IDs, hex with and without an organization, and the default
+// registry/name form.
+func TestPackageIDShapesThroughNormalize(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name                            string
-		ecosystem                       Ecosystem
-		registry, namespace, normalized string
-		want                            string
+		name      string
+		ecosystem Ecosystem
+		registry  string
+		namespace string
+		rawName   string
+		want      string
 	}{
 		{"maven", EcosystemMaven, "repo.maven.apache.org/maven2", "com.example", "app", "maven://repo.maven.apache.org/maven2/com.example:app"},
 		{"swift", EcosystemSwift, "ignored", "github.com/acme/widget", "mylib", "swift://github.com/acme/widget/mylib"},
@@ -182,90 +68,67 @@ func TestPackageIDForCoversEcosystemShapes(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			if got := packageIDFor(test.ecosystem, test.registry, test.namespace, test.normalized); got != test.want {
-				t.Fatalf("packageIDFor() = %q, want %q", got, test.want)
+			identity, err := Normalize(RawIdentity{
+				Ecosystem: test.ecosystem,
+				Registry:  test.registry,
+				Namespace: test.namespace,
+				RawName:   test.rawName,
+			})
+			if err != nil {
+				t.Fatalf("Normalize() error = %v", err)
+			}
+			if identity.PackageID != test.want {
+				t.Fatalf("PackageID = %q, want %q", identity.PackageID, test.want)
 			}
 		})
 	}
 }
 
-// TestPurlTypeForCoversEcosystemMapping pins the golang/gem aliases, the OS
-// package-manager override with its generic fallback, and the default
-// ecosystem passthrough.
-func TestPurlTypeForCoversEcosystemMapping(t *testing.T) {
+// TestPurlShapesThroughNormalize pins the SDK PURL shapes through the public
+// Normalize entry point: scoped-npm encoding, maven/swift coordinates, hex
+// with and without a namespace, OS registry-qualified paths, and the gomod
+// golang type alias.
+func TestPurlShapesThroughNormalize(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name                 string
-		ecosystem            Ecosystem
-		packageManager, want string
+		name         string
+		ecosystem    Ecosystem
+		registry     string
+		namespace    string
+		rawName      string
+		version      string
+		packageMgr   string
+		wantContains string
 	}{
-		{"gomod", EcosystemGoModule, "gomod", "golang"},
-		{"rubygems", EcosystemRubyGems, "rubygems", "gem"},
-		{"os override", EcosystemOS, "apk", "apk"},
-		{"os blank falls back", EcosystemOS, "", "generic"},
-		{"os self falls back", EcosystemOS, "os", "generic"},
-		{"default", EcosystemNPM, "npm", "npm"},
+		{"npm scoped", EcosystemNPM, "registry.npmjs.org", "", "@Scope/Name", "1.0.0", "", "pkg:npm/%40scope/name@1.0.0"},
+		{"npm unscoped", EcosystemNPM, "registry.npmjs.org", "", "left-pad", "", "", "pkg:npm/left-pad"},
+		{"maven", EcosystemMaven, "repo.maven.apache.org/maven2", "com.example", "app", "2.0", "", "pkg:maven/com.example/app@2.0"},
+		{"swift", EcosystemSwift, "ignored", "github.com/acme/widget", "mylib", "", "", "pkg:swift/github.com/acme/widget/mylib"},
+		{"hex with org", EcosystemHex, "repo.hex.pm", "acme", "widget", "", "", "pkg:hex/acme/widget"},
+		{"hex without org", EcosystemHex, "repo.hex.pm", "", "widget", "", "", "pkg:hex/widget"},
+		{"os", EcosystemOS, "alpine", "", "musl", "", "apk", "pkg:apk/alpine/musl"},
+		{"gomod", EcosystemGoModule, "proxy.golang.org", "", "example.com/mod", "v1.2.3", "", "pkg:golang/example.com/mod@v1.2.3"},
+		{"rubygems", EcosystemRubyGems, "rubygems.org", "", "rails", "", "", "pkg:gem/rails"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			if got := purlTypeFor(test.ecosystem, test.packageManager); got != test.want {
-				t.Fatalf("purlTypeFor() = %q, want %q", got, test.want)
+			identity, err := Normalize(RawIdentity{
+				Ecosystem:      test.ecosystem,
+				Registry:       test.registry,
+				Namespace:      test.namespace,
+				RawName:        test.rawName,
+				Version:        test.version,
+				PackageManager: test.packageMgr,
+			})
+			if err != nil {
+				t.Fatalf("Normalize() error = %v", err)
+			}
+			if identity.PURL != test.wantContains {
+				t.Fatalf("PURL = %q, want %q", identity.PURL, test.wantContains)
 			}
 		})
-	}
-}
-
-// TestPurlPathForCoversEcosystemShapes pins every purlPathFor branch,
-// including scoped-npm encoding, maven/swift coordinates, hex with and
-// without a namespace, OS registry-qualified paths, and the default form.
-func TestPurlPathForCoversEcosystemShapes(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name                            string
-		ecosystem                       Ecosystem
-		registry, namespace, normalized string
-		want                            string
-	}{
-		{"npm scoped", EcosystemNPM, "registry.npmjs.org", "scope", "@scope/name", "%40scope/name"},
-		{"npm unscoped", EcosystemNPM, "registry.npmjs.org", "", "left-pad", "left-pad"},
-		{"maven", EcosystemMaven, "repo.maven.apache.org/maven2", "com.example", "app", "com.example/app"},
-		{"swift", EcosystemSwift, "ignored", "github.com/acme/widget", "mylib", "github.com/acme/widget/mylib"},
-		{"hex with org", EcosystemHex, "repo.hex.pm", "acme", "widget", "acme/widget"},
-		{"hex without org", EcosystemHex, "repo.hex.pm", "", "widget", "widget"},
-		{"os", EcosystemOS, "alpine", "", "musl", "alpine/musl"},
-		{"default", EcosystemPyPI, "pypi.org", "", "requests", "requests"},
-	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			if got := purlPathFor(test.ecosystem, test.registry, test.namespace, test.normalized); got != test.want {
-				t.Fatalf("purlPathFor() = %q, want %q", got, test.want)
-			}
-		})
-	}
-}
-
-// TestAllDigitsCoversVersionSuffixes pins the go-module version-suffix
-// helper: pure digits pass, qualified or empty values fail.
-func TestAllDigitsCoversVersionSuffixes(t *testing.T) {
-	t.Parallel()
-
-	for value, want := range map[string]bool{
-		"2":   true,
-		"123": true,
-		"2x":  false,
-		"v2":  false,
-		"":    false,
-	} {
-		if got := allDigits(value); got != want {
-			t.Fatalf("allDigits(%q) = %t, want %t", value, got, want)
-		}
-	}
-	if got := goModuleNamespace("example.com/mod/v2"); got != "example.com/mod" {
-		t.Fatalf("goModuleNamespace(v2 suffix) = %q, want %q", got, "example.com/mod")
 	}
 }
 

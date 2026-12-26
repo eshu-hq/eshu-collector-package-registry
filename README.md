@@ -85,7 +85,7 @@ and [configuration](docs/reference/configuration.md#credentials)).
   [SDK compatibility](https://github.com/eshu-hq/eshu/blob/main/docs/public/extend/sdk-compatibility.md)
   page the pins come from.
 - [eshu-sdk](https://github.com/eshu-hq/eshu-sdk) holds the SDK modules
-  in `go.mod` here: `collector v0.2.0`, `factschema v0.1.0`,
+  in `go.mod` here: `collector v0.3.0`, `factschema v0.2.0`,
   on Go `1.26.12` (full table in [configuration](docs/reference/configuration.md)).
 - [eshu-deploy](https://github.com/eshu-hq/eshu-deploy) is related
   reading for deployment examples only. It isn't a dependency, and

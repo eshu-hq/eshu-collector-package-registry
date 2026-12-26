@@ -165,3 +165,30 @@ func TestImageLaneRunsOnGoSources(t *testing.T) {
 		t.Errorf("removed go clause: the gate accepted a lane with no go selection")
 	}
 }
+
+// TestGoCIPinsGolangciLintVersion keeps the lint lane on the exact org pin:
+// the go-ci call must pass golangci-lint-version explicitly (never latest,
+// never the reusable default) so a PR cannot silently drift linters.
+func TestGoCIPinsGolangciLintVersion(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile(repoFile(t, ".github/workflows/ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workflow workflowFile
+	if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	job, ok := workflow.Jobs["go-ci"]
+	if !ok {
+		t.Fatal("ci.yml has no go-ci reusable call")
+	}
+	version, ok := job.With["golangci-lint-version"].(string)
+	if !ok || version == "" {
+		t.Fatal("go-ci passes no golangci-lint-version input, want the explicit org pin")
+	}
+	if version != "v2.13.0" {
+		t.Errorf("go-ci golangci-lint-version = %q, want %q", version, "v2.13.0")
+	}
+}
