@@ -68,6 +68,12 @@ func (r MetadataParserRegistry) Parse(ctx MetadataParserContext, document []byte
 	return parser(ctx, document)
 }
 
+// mustRegisterParser panics on registration failure because it only wires the
+// static built-in parser set: distinct ecosystem constants, non-nil parsers,
+// so Register can only fail on a programming error (a duplicated ecosystem in
+// the list above). Dynamic callers use Register and handle its error return;
+// this helper also backs a package-level registry variable, where returning
+// an error is not possible.
 func mustRegisterParser(registry *MetadataParserRegistry, ecosystem Ecosystem, parser MetadataParser) {
 	if err := registry.Register(ecosystem, parser); err != nil {
 		panic(err)
