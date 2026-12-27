@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2025-2026 eshu-hq
+
+package collector
+
+import (
+	"time"
+
+	sdk "github.com/eshu-hq/eshu-sdk/collector"
+
+	"github.com/eshu-hq/eshu-collector-package-registry/internal/scopecursor"
+)
+
+const (
+	// CursorDigestVersion names the cursor_value scheme: the fact-set content
+	// digest (packageFreshnessHint). Bump it to force every stored cursor to
+	// miss.
+	CursorDigestVersion = "pkg-registry-cursor-v1"
+	// FullReconcileMaxAge is the longest a stored cursor may short-circuit a
+	// claim before a full read and a full fact emit are forced. It bounds how
+	// long a host-side loss of facts stays unrepaired.
+	FullReconcileMaxAge = 24 * time.Hour
+	// clockSkewTolerance is how far ahead of this claim's clock a stored
+	// full_at may sit before the cursor is distrusted. A future full_at would
+	// otherwise postpone the age cap indefinitely.
+	clockSkewTolerance = 5 * time.Minute
+)
+
+// Closed reason tokens that accompany a cursor decision on stderr.
+const (
+	reasonNoCursor      = "no_cursor"
+	reasonGuardMismatch = "guard_mismatch"
+	reasonBackstopDue   = "backstop_due"
+	reasonClockSkew     = "clock_skew"
+	reasonNoDigest      = "no_digest"
+	reasonDigestMatch   = "digest_match"
+	reasonDigestChanged = "digest_changed"
+	reasonETagMatch     = "etag_not_modified"
+	reasonPartial       = "partial"
+	reasonDegraded      = "degraded"
+)
+
+// cursorInput is the host-owned cursor state for one claim, as extracted from
+// Request.Config["host_scope_cursor"]. The zero value is a cursor miss.
+type cursorInput struct {
+	state scopecursor.State
+	// found reports a valid injected cursor.
+	found bool
+	// invalidReason is the closed reason token when an injected cursor was
+	// ignored as malformed.
+	invalidReason string
+}
+
+// cursorPlan is the pre-read verdict on whether a stored cursor can be trusted
+// for this claim.
+type cursorPlan struct {
+	fingerprint string
+	// resume reports a valid, guard-matched, in-date cursor that holds a
+	// digest: a matching content digest or a 304 may end the claim unchanged.
+	resume   bool
+	decision scopecursor.Decision
+	reason   string
+}
+
+func planCursor(in cursorInput, fingerprint string, now time.Time) cursorPlan {
+	plan := cursorPlan{fingerprint: fingerprint, decision: scopecursor.DecisionAdvanced}
+	state := in.state
+	switch {
+	case in.invalidReason != "":
+		plan.decision, plan.reason = scopecursor.DecisionIgnoredInvalid, in.invalidReason
+	case !in.found:
+		plan.decision, plan.reason = scopecursor.DecisionMiss, reasonNoCursor
+	case !scopecursor.GuardMatch(state, fingerprint, CursorDigestVersion):
+		plan.reason = reasonGuardMismatch
+	case fullAtAhead(state, now):
+		plan.decision, plan.reason = scopecursor.DecisionBackstopForced, reasonClockSkew
+	case scopecursor.BackstopDue(state, now, FullReconcileMaxAge):
+		plan.decision, plan.reason = scopecursor.DecisionBackstopForced, reasonBackstopDue
+	case state.CursorValue == "":
+		plan.reason = reasonNoDigest
+	default:
+		plan.resume = true
+	}
+	return plan
+}
+
+func fullAtOf(state scopecursor.State) (time.Time, bool) {
+	raw := state.Metadata[scopecursor.MetaFullAt]
+	if raw == "" {
+		return time.Time{}, false
+	}
+	parsed, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return parsed.UTC(), true
+}
+
+// fullAtAhead reports a stored full_at later than this claim's clock allows.
+func fullAtAhead(state scopecursor.State, now time.Time) bool {
+	fullAt, ok := fullAtOf(state)
+	return ok && fullAt.After(now.Add(clockSkewTolerance))
+}
+
+// unchangedResult is the zero-fact result the host completes without writing
+// facts. hint carries the stored digest the claim confirmed.
+func unchangedResult(claim sdk.Claim, observedAt time.Time, hint string, latencyMS int) sdk.Result {
+	return sdk.Result{
+		ProtocolVersion: sdk.ProtocolVersionV1Alpha1,
+		State:           sdk.ResultUnchanged,
+		Claim:           claim,
+		Generation: sdk.Generation{
+			ID:            claim.GenerationID,
+			ObservedAt:    observedAt.UTC(),
+			FreshnessHint: hint,
+		},
+		Statuses: []sdk.Status{{
+			Class:           sdk.StatusProgress,
+			FactCount:       0,
+			SourceLatencyMS: latencyMS,
+		}},
+	}
+}
+
+// degradedResult reports a complete result that still carries a warning: a
+// status warning count, a partial or warning status, or a warning fact. Such a
+// scan must hold the cursor, never advance it.
+func degradedResult(result sdk.Result) bool {
+	for _, status := range result.Statuses {
+		if status.WarningCount > 0 || status.Partial || status.Class == sdk.StatusWarning {
+			return true
+		}
+	}
+	for _, fact := range result.Facts {
+		if fact.Kind == FactKindWarning {
+			return true
+		}
+	}
+	return false
+}

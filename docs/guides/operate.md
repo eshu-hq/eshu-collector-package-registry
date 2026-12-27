@@ -1,16 +1,17 @@
 # Operate
 
 What you'll actually see once claims are running, and what every
-ending means. Run states (`complete`, `partial`, `retryable`,
-`terminal`) are explained in [concepts](../concepts/README.md).
+ending means. Run states (`complete`, `unchanged`, `partial`,
+`retryable`, `terminal`) are explained in [concepts](../concepts/README.md).
 
 ## What an operator actually gets
 
 Today the extension host passes one thing from a claim's result to the
 work item: the failure class (`registry_rate_limited`,
 `invalid_config`, `claim_deadline_exceeded`, and so on). The collector
-writes one JSON line per claim to stderr for local runs and tests, and
-the host's process runner drops the text.
+writes JSON lines to stderr for local runs and tests (one failure line
+when a claim fails, one `scope_cursor` decision line when a cursor
+decision was made), and the host's process runner drops the text.
 
 The in-tree collector emitted fetch spans and counters. This one has no
 equivalent and declares no `telemetry.metricsPrefix`: a per-claim
@@ -18,6 +19,42 @@ process whose stderr the host drops, reporting over an SDK result with
 no metrics field, simply has no channel to emit metrics under a
 declared prefix. So don't go looking for a dashboard; the failure
 class is the signal.
+
+## Host scope cursor
+
+From `0.3.0` the collector uses the host's per-scope cursor to skip work
+when a package has not changed. The host injects the stored cursor as
+`config.host_scope_cursor`; the collector answers with an optional
+top-level `cursor` object next to the SDK result. The collector needs
+Eshu core `>=0.1.1`, which accepts that object.
+
+| Situation | Result | Cursor |
+| --- | --- | --- |
+| First claim, a changed package, or a rotated config | `complete` with facts | advance: new digest, `etag`, `full_at` set to now |
+| The registry answers `304` to the stored `ETag` (single-request fetches that send an `ETag`) | `unchanged`, zero facts, metadata not parsed | refresh: digest and `full_at` carried forward |
+| The fetched facts hash to the stored digest | `unchanged`, zero facts | refresh: digest and `full_at` carried forward, `etag` updated |
+| Any `partial` result, or a `complete` one with warnings | as before | `hold`: the stored cursor stays as it was |
+| `retryable` or `terminal` | as before | none |
+
+The digest is `packageFreshnessHint`: a hash over each emitted fact's kind,
+stable key, and payload, so a version added, yanked, deprecated, or changed
+in any payload field produces a new digest and a full emit. The stored
+cursor is trusted only while all of these hold: its `config_fingerprint`
+equals the claim's, its `digest_version` is `pkg-registry-cursor-v1`, and
+its `full_at` is less than 24 hours old. Otherwise the collector does a
+full read and emits every fact. The 24 hour cap bounds how long a loss of
+facts on the host side can go unrepaired, because an `unchanged` claim does
+not move `full_at`.
+
+`config_fingerprint` hashes the non-secret target settings (scope, target
+fields, limits, schema version). Credentials never enter it, and the
+cursor carries no URL, package name, or token. When the registry answers
+`410` or `412` to a conditional request, the collector repeats the fetch
+once without `If-None-Match`. Each claim writes one stderr line
+`{"event":"scope_cursor","cursor_decision":...}` with a closed decision
+(`miss`, `unchanged`, `advanced`, `held`, `ignored_invalid`,
+`backstop_forced`) and a closed reason token; a malformed injected cursor
+is ignored and the claim runs a full read.
 
 ## Failure classes
 

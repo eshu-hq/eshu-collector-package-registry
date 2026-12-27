@@ -7,7 +7,7 @@ one bounded request on stdin, and reads one result from stdout. So
 claim to succeed.
 
 1. Check your core version fits the range in the [manifest](../../internal/collector/manifest.yaml)
-   (`>=0.0.5 <0.2.0`).
+   (`>=0.1.1 <0.2.0`).
 2. Copy [config.example.yaml](../../config.example.yaml). Add one target
    per feed (`provider`, `ecosystem`, `registry`, `scope_id`,
    `packages`). Leave the `*_env` credential names unset for a public

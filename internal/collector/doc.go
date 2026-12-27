@@ -23,6 +23,17 @@
 // import-boundary test enforces this. The host, not this package, validates
 // the result and owns claims and commits.
 //
+// Cursor: the host injects a durable per-scope cursor as
+// Request.Config["host_scope_cursor"]. When the stored cursor is guard-matched
+// (config_fingerprint, digest_version) and younger than 24 hours, a single-
+// request fetch sends its ETag as If-None-Match and an HTTP 304 ends the claim
+// as ResultUnchanged without parsing; every ecosystem and catalog mode also
+// compares packageFreshnessHint against the stored digest and ends unchanged
+// on a match. A clean complete scan advances the cursor, a partial or degraded
+// scan holds it, and a retryable or terminal result never carries one. See
+// cursor.go for the decision rules and internal/scopecursor for the wire
+// helpers.
+//
 // Credentials are read from environment variables named in the activation
 // config and never enter facts, source URIs, logs, or statuses. URLs are
 // sanitized fail-closed before emission: userinfo is dropped, sensitive query

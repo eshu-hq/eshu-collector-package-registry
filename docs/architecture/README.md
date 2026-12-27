@@ -13,8 +13,8 @@ lease handle. The picture is in
 flow is the [claim lifecycle](../diagrams/README.md#claim-lifecycle).
 
 The component is `dev.eshu.collector.package_registry`, version
-`0.2.1`, collector kind `package_registry`. It declares Eshu core
-`>=0.0.5 <0.2.0` and speaks `collector-sdk/v1alpha1` over the process
+`0.3.0`, collector kind `package_registry`. It declares Eshu core
+`>=0.1.1 <0.2.0` and speaks `collector-sdk/v1alpha1` over the process
 adapter.
 
 ## Components in this repo
