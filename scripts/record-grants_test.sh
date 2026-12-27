@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regression test for scripts/record-grants.sh: verifies all nine package_registry.*
-# grant invocations default to version 0.2.0 and collector kind scope.
+# grant invocations default to version 0.2.1 and collector kind scope.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,8 +24,8 @@ if [ "$line_count" -ne 9 ]; then
   echo "expected 9 grant calls, got $line_count" >&2
   exit 1
 fi
-if [ "$(grep -c -- '--version 0.2.0' "$log_file")" -ne 9 ]; then
-  echo "expected default --version 0.2.0 on every call" >&2
+if [ "$(grep -c -- '--version 0.2.1' "$log_file")" -ne 9 ]; then
+  echo "expected default --version 0.2.1 on every call" >&2
   exit 1
 fi
 if [ "$(grep -c -- '--scope package_registry' "$log_file")" -ne 9 ]; then
