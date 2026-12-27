@@ -27,6 +27,22 @@ The optional top-level `host_github_app_token` block (`token`, `scope_id`)
 provides a host-minted bearer token when a target specifies
 `auth_mode: host_minted`.
 
+The host may also inject a per-claim `host_scope_cursor` key into
+`request.config`. Do not set `host_scope_cursor` in static activation
+configs: `ParseSettings` strips it before strict decoding, and malformed
+values fail open to a full read with stderr decision `ignored_invalid`.
+In Go callers, `Handler.HandleClaim` evaluates `host_scope_cursor` and
+returns the SDK result, optional cursor update, and stderr decision
+(`miss`, `unchanged`, `advanced`, `ignored_invalid`, or
+`backstop_forced`; `held` is never emitted); `Handler.Handle` delegates
+to `HandleClaim` (still evaluating `host_scope_cursor`) and returns only
+`sdk.Result`. Committed `partial` and degraded `complete` claims clear
+`generation.freshness_hint` and emit the `package-registry-unconfirmed`
+sentinel advance (`hold: false`, empty `etag` and `metadata`); `retryable`
+and `terminal` claims omit `"cursor"` and log only their failure JSON line
+on stderr unless an injected cursor was `ignored_invalid`. See
+[host scope cursor](../guides/operate.md#host-scope-cursor).
+
 The derived-targets block (`derive_from_owned_packages`) takes
 `enabled`, `ecosystems`, `package_limit`, and `version_limit`. It only
 kicks in when no explicit target matches the claim scope, and derived

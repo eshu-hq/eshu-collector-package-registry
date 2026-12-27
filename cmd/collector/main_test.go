@@ -17,6 +17,7 @@ import (
 	"time"
 
 	collector "github.com/eshu-hq/eshu-collector-package-registry/internal/collector"
+	"github.com/eshu-hq/eshu-collector-package-registry/internal/scopecursor"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
 )
 
@@ -97,9 +98,15 @@ func TestRunClaimWritesOneValidResultToStdout(t *testing.T) {
 		}
 		decoder := json.NewDecoder(&stdout)
 		decoder.DisallowUnknownFields()
-		var result sdk.Result
-		if err := decoder.Decode(&result); err != nil {
+		// A first claim has no stored cursor, so the result carries the one
+		// additive top-level cursor object next to the SDK result fields.
+		var wire scopecursor.WireResult
+		if err := decoder.Decode(&wire); err != nil {
 			t.Fatalf("stdout is not one SDK result: %v", err)
+		}
+		result := wire.Result
+		if wire.Cursor == nil || wire.Cursor.CursorValue == "" || wire.Cursor.Hold {
+			t.Fatalf("first claim cursor = %+v, want an advance", wire.Cursor)
 		}
 		if decoder.More() {
 			t.Fatal("stdout carries more than one JSON value")

@@ -18,13 +18,12 @@ import (
 )
 
 // hostCursorRun drives one claim with the given extra Request.Config keys and
-// returns the exact stdout bytes plus the stderr diagnostic text.
-func hostCursorRun(t *testing.T, extra map[string]any) (stdout []byte, stderr string, result sdk.Result) {
+// returns the exact result bytes plus the claim outcome.
+func hostCursorRun(t *testing.T, extra map[string]any) (stdout []byte, outcome ClaimOutcome) {
 	t.Helper()
 	const scopeID = "npm://registry.npmjs.org/left-pad"
 	const metadataURL = "https://registry.invalid/left-pad"
 	observed := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
-	var log bytes.Buffer
 	handler := Handler{
 		Provider: stubProvider{documents: map[string]MetadataDocument{
 			metadataURL: {
@@ -34,34 +33,37 @@ func hostCursorRun(t *testing.T, extra map[string]any) (stdout []byte, stderr st
 			},
 		}},
 		Now: func() time.Time { return observed },
-		Log: &log,
 	}
 	config := testConfig(npmTarget(scopeID, metadataURL))
 	maps.Copy(config, extra)
 	claim := testClaim(scopeID)
 	claim.Deadline = observed.Add(time.Hour)
-	result = handler.Handle(context.Background(), Request{
+	outcome = handler.HandleClaim(context.Background(), Request{
 		ProtocolVersion: sdk.ProtocolVersionV1Alpha1,
 		Claim:           claim,
 		Contract:        Contract(),
 		Config:          config,
 	})
-	encoded, err := json.Marshal(result)
+	encoded, err := json.Marshal(outcome.Result)
 	if err != nil {
 		t.Fatalf("json.Marshal(result) error = %v", err)
 	}
-	return encoded, log.String(), result
+	return encoded, outcome
 }
 
-func TestHostScopeCursorToleranceIsByteIdentical(t *testing.T) {
+// TestHostScopeCursorIsTolerated pins that a valid, absent, or malformed
+// host_scope_cursor never changes the SDK result and never fails the claim:
+// a malformed cursor fails open to a full collection and names one closed
+// reason token, never the value.
+func TestHostScopeCursorIsTolerated(t *testing.T) {
 	t.Parallel()
 
-	baseline, baselineLog, baselineResult := hostCursorRun(t, nil)
-	if baselineResult.State != sdk.ResultComplete {
-		t.Fatalf("baseline State=%q, want complete", baselineResult.State)
+	baseline, baselineOutcome := hostCursorRun(t, nil)
+	if baselineOutcome.Result.State != sdk.ResultComplete {
+		t.Fatalf("baseline State=%q, want complete", baselineOutcome.Result.State)
 	}
-	if baselineLog != "" {
-		t.Fatalf("baseline wrote a log line: %q", baselineLog)
+	if baselineOutcome.Decision != scopecursor.DecisionMiss {
+		t.Fatalf("baseline decision = %q, want miss", baselineOutcome.Decision)
 	}
 
 	valid := map[string]any{
@@ -90,28 +92,27 @@ func TestHostScopeCursorToleranceIsByteIdentical(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, log, result := hostCursorRun(t, map[string]any{scopecursor.HostConfigKey: tc.cursor})
-			if result.State != sdk.ResultComplete {
-				t.Fatalf("State=%q, want complete (never terminal)", result.State)
+			got, outcome := hostCursorRun(t, map[string]any{scopecursor.HostConfigKey: tc.cursor})
+			if outcome.Result.State != sdk.ResultComplete {
+				t.Fatalf("State=%q, want complete (never terminal)", outcome.Result.State)
 			}
 			if !bytes.Equal(got, baseline) {
-				t.Fatalf("stdout differs from the no-cursor run:\n got: %s\nwant: %s", got, baseline)
+				t.Fatalf("result differs from the no-cursor run:\n got: %s\nwant: %s", got, baseline)
 			}
-			if bytes.Contains(got, []byte(`"cursor"`)) {
-				t.Fatalf("stdout carries a cursor field: %s", got)
+			if outcome.Cursor == nil || outcome.Cursor.Hold || outcome.Cursor.CursorValue == "" {
+				t.Fatalf("Cursor = %+v, want a full-collection advance", outcome.Cursor)
 			}
 			if tc.wantReason == "" {
-				if log != "" {
-					t.Fatalf("unexpected log line for tolerated cursor: %q", log)
+				if outcome.Decision == scopecursor.DecisionIgnoredInvalid {
+					t.Fatalf("decision = %q for a tolerated cursor", outcome.Decision)
 				}
 				return
 			}
-			if strings.Count(log, "\n") != 1 || !strings.Contains(log, `"cursor_decision":"ignored_invalid"`) ||
-				!strings.Contains(log, `"reason":"`+tc.wantReason+`"`) {
-				t.Fatalf("log = %q, want one ignored_invalid line with reason %q", log, tc.wantReason)
+			if outcome.Decision != scopecursor.DecisionIgnoredInvalid || outcome.Reason != tc.wantReason {
+				t.Fatalf("decision = %q/%q, want ignored_invalid/%q", outcome.Decision, outcome.Reason, tc.wantReason)
 			}
-			if strings.Contains(log, "xxxx") || strings.Contains(log, "garbage") {
-				t.Fatalf("log echoes the cursor value: %q", log)
+			if strings.Contains(outcome.Reason, "xxxx") || strings.Contains(outcome.Reason, "garbage") {
+				t.Fatalf("reason echoes the cursor value: %q", outcome.Reason)
 			}
 		})
 	}

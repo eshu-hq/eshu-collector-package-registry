@@ -23,6 +23,25 @@
 // import-boundary test enforces this. The host, not this package, validates
 // the result and owns claims and commits.
 //
+// Cursor: the host injects a durable per-scope cursor as
+// Request.Config["host_scope_cursor"]. When the stored cursor is guard-matched
+// (config_fingerprint, digest_version), not the unconfirmed sentinel, and
+// younger than 24 hours, a single-request fetch sends its ETag as If-None-Match
+// and an HTTP 304 ends the claim as ResultUnchanged without parsing; every
+// ecosystem and catalog mode also compares packageFreshnessHint against the
+// stored digest and ends unchanged on a match. A clean complete scan advances
+// the cursor. A committed partial or degraded complete scan (or empty-digest /
+// invalid-update fallback) clears generation.freshness_hint and emits the
+// explicit UnconfirmedCursorValue ("package-registry-unconfirmed") sentinel
+// advance (hold=false, empty ETag and metadata) so core clears prior ETag and
+// metadata and forces an unconditional full emit on the next claim. A retryable
+// or terminal result never carries a cursor and emits a scope_cursor stderr
+// line only when an injected cursor was ignored_invalid. Handler.Handle
+// delegates to Handler.HandleClaim (still evaluating host_scope_cursor) and
+// returns only the SDK result; cmd/collector calls HandleClaim to encode the
+// cursor update and log the stderr decision. See cursor.go for the decision
+// rules and internal/scopecursor for the wire helpers.
+//
 // Credentials are read from environment variables named in the activation
 // config and never enter facts, source URIs, logs, or statuses. URLs are
 // sanitized fail-closed before emission: userinfo is dropped, sensitive query

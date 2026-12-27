@@ -196,12 +196,13 @@ func ParseSettings(raw map[string]any, instanceID string, getenv func(string) st
 
 // stripHostScopeCursor removes the host-injected host_scope_cursor key from the
 // activation config before strict decoding, so the key is tolerated and never
-// reaches DisallowUnknownFields. This release is tolerance-only: the cursor
-// value is never used, and the collector never emits a cursor. A malformed or
-// oversized cursor fails open to a normal full collection, never a terminal
-// error; one bounded diagnostic line names a closed reason token (never the
-// value) on log when log is non-nil. It returns the stripped config and the
-// closed invalid reason, empty when the cursor was absent or well-formed.
+// reaches DisallowUnknownFields. ParseSettings applies it so a cursor in the
+// config is always tolerated; Handler.HandleClaim reads the cursor itself
+// before settings are parsed. A malformed or oversized cursor fails open to a
+// normal full collection, never a terminal error; one bounded diagnostic line
+// names a closed reason token (never the value) on log when log is non-nil. It
+// returns the stripped config and the closed invalid reason, empty when the
+// cursor was absent or well-formed.
 func stripHostScopeCursor(raw map[string]any, log io.Writer) (map[string]any, string) {
 	_, _, stripped, invalidReason := scopecursor.ExtractFromConfig(raw)
 	if invalidReason != "" {

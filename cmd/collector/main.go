@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	sdkseed "github.com/eshu-hq/eshu-sdk/collector/seed"
 
 	collector "github.com/eshu-hq/eshu-collector-package-registry/internal/collector"
+	"github.com/eshu-hq/eshu-collector-package-registry/internal/scopecursor"
 )
 
 func main() {
@@ -80,12 +80,13 @@ func runClaim(
 		return err
 	}
 	handler := collector.Handler{Getenv: getenv, Now: now, Log: stderr}
-	result := handler.Handle(ctx, request)
-	encoded, err := json.Marshal(result)
-	if err != nil {
-		return errors.New("encode result")
+	outcome := handler.HandleClaim(ctx, request)
+	// One bounded stderr line names the closed cursor decision; it never
+	// carries a cursor value, URL, or credential.
+	if outcome.Decision != "" {
+		scopecursor.LogDecision(stderr, outcome.Decision, outcome.Reason)
 	}
-	if _, err := stdout.Write(append(encoded, '\n')); err != nil {
+	if err := scopecursor.Encode(stdout, outcome.Result, outcome.Cursor); err != nil {
 		return fmt.Errorf("write result: %w", err)
 	}
 	return nil

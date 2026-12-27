@@ -66,15 +66,16 @@ func (h Handler) provider() MetadataProvider {
 	return HTTPMetadataProvider{}
 }
 
-// Handle collects the package-registry target named by the claim and returns
+// handle collects the package-registry target named by the claim and returns
 // the SDK result the host validates and commits. It never returns facts
 // together with a failure state, never lets a credential into a result, and
-// echoes the claim unchanged so the host's identity check passes.
-func (h Handler) Handle(ctx context.Context, request Request) sdk.Result {
+// echoes the claim unchanged so the host's identity check passes. cur records
+// the cursor state the final cursor decision needs; it plans the cursor once
+// the target is known, so a failure before that point carries no cursor.
+func (h Handler) handle(ctx context.Context, request Request, cur *claimCursor) sdk.Result {
 	started := h.now()
 	claim := request.Claim
-	config, _ := stripHostScopeCursor(request.Config, h.Log)
-	settings, err := ParseSettings(config, claim.InstanceID, h.getenv)
+	settings, err := ParseSettings(request.Config, claim.InstanceID, h.getenv)
 	if err != nil {
 		// ConfigError text names config keys only and never quotes a
 		// configured value, so it is safe for the diagnostic log line.
@@ -100,6 +101,7 @@ func (h Handler) Handle(ctx context.Context, request Request) sdk.Result {
 		h.logConfigFailure(claim, err)
 		return budgetResult(claim, started, FailureInvalidConfig)
 	}
+	cur.begin(claim, settings, target, derived, started)
 	factCtx := FactContext{
 		ScopeID:             target.Base.ScopeID,
 		GenerationID:        claim.GenerationID,
@@ -114,7 +116,7 @@ func (h Handler) Handle(ctx context.Context, request Request) sdk.Result {
 	} else if warning != nil {
 		return h.partialResult(claim, settings, []sdk.Fact{*warning}, 1, started)
 	}
-	document, err := h.provider().FetchMetadata(runCtx, target)
+	document, err := h.provider().FetchMetadata(runCtx, cur.conditional(target))
 	if err != nil {
 		if stoppedAtClaimDeadline(runCtx) {
 			// The lease deadline ended the read. Whatever was collected so
@@ -143,6 +145,10 @@ func (h Handler) Handle(ctx context.Context, request Request) sdk.Result {
 		h.logFailure(claim, failure.Class, failure.Operation, failure.HTTPStatus, 0, 0)
 		return failureResult(claim, started, failure, latency)
 	}
+	if document.NotModified {
+		return h.notModifiedResult(claim, started, cur, document)
+	}
+	cur.etag = cleanETag(document.ETag)
 	return h.collectDocument(runCtx, claim, settings, target, factCtx, document, started)
 }
 
@@ -346,7 +352,7 @@ func (h Handler) finalizeResult(
 	}
 	var result sdk.Result
 	if status == sdk.ResultPartial {
-		result = partialResult(claim, started, facts, warningCount, packageFreshnessHint(facts), latency)
+		result = partialResult(claim, started, facts, warningCount, "", latency)
 	} else {
 		result = completeResult(claim, started, facts, warningCount, packageFreshnessHint(facts), latency)
 	}

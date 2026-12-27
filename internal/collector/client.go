@@ -94,6 +94,11 @@ type FetchTarget struct {
 	Username       string
 	Password       string
 	BearerToken    string
+	// IfNoneMatch is the ETag a stored host cursor holds for this target. The
+	// handler sets it only when the cursor is trusted; the single-request HTTP
+	// fetch sends it as If-None-Match and every other provider ignores it. It
+	// is never part of the config fingerprint and never logged.
+	IfNoneMatch string
 }
 
 // DerivedTargetConfig enables bounded public package target resolution from a
@@ -111,6 +116,13 @@ type MetadataDocument struct {
 	SourceURI    string
 	DocumentType string
 	ObservedAt   time.Time
+	// ETag is the validated entity tag of a single-request HTTP response; it is
+	// empty when the registry sent none, when the tag was unusable, and for
+	// every multi-request bundle.
+	ETag string
+	// NotModified reports an HTTP 304 answer to a conditional request: Body is
+	// empty and the stored cursor still describes the registry.
+	NotModified bool
 }
 
 // MetadataProvider fetches one bounded package metadata document for a target.
@@ -227,64 +239,6 @@ func (p HTTPMetadataProvider) FetchMetadata(ctx context.Context, target FetchTar
 		return p.fetchExplicitMetadataURL(ctx, target)
 	}
 	return p.fetchNativeWithoutMetadataURL(ctx, target)
-}
-
-func (p HTTPMetadataProvider) fetchExplicitMetadataURL(ctx context.Context, target FetchTarget) (MetadataDocument, error) {
-	metadataURL := strings.TrimSpace(target.MetadataURL)
-	if metadataURL == "" {
-		return MetadataDocument{}, fmt.Errorf("metadata_url is required")
-	}
-	client := p.httpClientForTarget(target)
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, metadataURL, nil)
-	if err != nil {
-		return MetadataDocument{}, fmt.Errorf("build package metadata request: %w", err)
-	}
-	request.Header.Set("Accept", metadataAcceptHeader(target.Base.Ecosystem))
-	if shouldAttachCredentials(target, request.URL) {
-		if strings.TrimSpace(target.BearerToken) != "" {
-			request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(target.BearerToken))
-		} else if strings.TrimSpace(target.Username) != "" || target.Password != "" {
-			request.SetBasicAuth(strings.TrimSpace(target.Username), target.Password)
-		}
-	}
-
-	startedAt := time.Now()
-	response, err := client.Do(request)
-	if err != nil {
-		return MetadataDocument{}, RegistryFailure{
-			Class: classifyTransportFailureClass(err), Operation: "fetch_metadata", Cause: err,
-		}
-	}
-	defer func() {
-		// The body is consumed end-to-end before Close; a close error
-		// carries no recovery action, so it is checked here and dropped.
-		if cerr := response.Body.Close(); cerr != nil {
-			return
-		}
-	}()
-	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		var cause error
-		if response.StatusCode == http.StatusTooManyRequests {
-			cause = ErrRateLimited
-		}
-		return MetadataDocument{}, RegistryFailure{
-			Class:      registryFailureClassForHTTPStatus(response.StatusCode),
-			Operation:  "fetch_metadata",
-			StatusCode: response.StatusCode,
-			RetryAfter: parseRetryAfterHeader(response.Header.Get("Retry-After")),
-			Cause:      cause,
-		}
-	}
-	body, err := readBoundedMetadata(response.Body)
-	if err != nil {
-		return MetadataDocument{}, err
-	}
-	return MetadataDocument{
-		Body:         body,
-		SourceURI:    safeSourceURI(metadataURL),
-		DocumentType: string(target.Base.Ecosystem),
-		ObservedAt:   startedAt.UTC(),
-	}, nil
 }
 
 func (p HTTPMetadataProvider) httpClient() *http.Client {

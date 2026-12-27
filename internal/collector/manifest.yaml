@@ -4,9 +4,12 @@ metadata:
   id: dev.eshu.collector.package_registry
   name: Package registry collector
   publisher: eshu-hq
-  version: 0.2.1
+  version: 0.3.0
 spec:
-  compatibleCore: ">=0.0.5 <0.2.0"
+  # >=0.1.1 rejects the pre-#13386 core v0.1.0, which strict-decodes the
+  # result and fails closed on the additive top-level "cursor" object, while
+  # still admitting a "dev" build and the next tagged core v0.1.1+.
+  compatibleCore: ">=0.1.1 <0.2.0"
   componentType: collector
   collectorKinds:
     - package_registry

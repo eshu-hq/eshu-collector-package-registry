@@ -17,8 +17,8 @@ other in the same change.
 | `package_registry.warning` | `1.0.0` | `reported` | something the read had to skip, truncate, or report |
 
 The component is `dev.eshu.collector.package_registry`, version
-`0.2.1`, collector kind `package_registry`. It declares Eshu core
-`>=0.0.5 <0.2.0` and speaks `collector-sdk/v1alpha1` over the process
+`0.3.0`, collector kind `package_registry`. It declares Eshu core
+`>=0.1.1 <0.2.0` and speaks `collector-sdk/v1alpha1` over the process
 adapter.
 
 Every kind above belongs to Eshu core, so the host won't accept it
@@ -27,3 +27,15 @@ without a producer grant. The nine requests live in
 [concepts](../concepts/README.md) for how grants and identity work,
 and [seed and enable](../guides/seed-and-enable.md) for recording
 them.
+
+## Generation freshness and unconfirmed cursor sentinel
+
+Clean `complete` claims stamp `generation.freshness_hint` with the
+content digest (`packageFreshnessHint`) of the emitted facts above and
+advance the host scope cursor to that digest. Any committed `partial`
+claim (such as one emitting `package_registry.warning`) or degraded
+`complete` claim clears `generation.freshness_hint` and advances the
+cursor to `package-registry-unconfirmed` (`hold: false`, empty `etag`
+and `metadata`) so a prior clean digest or `ETag` cannot short-circuit
+the next claim as `unchanged`. `retryable` and `terminal` claims emit no
+facts and no `cursor` object.

@@ -26,8 +26,8 @@ registry said so and Eshu hasn't checked the package bytes itself.
 
 
 The component is `dev.eshu.collector.package_registry`, version
-`0.2.1`, collector kind `package_registry`. It declares Eshu core
-`>=0.0.5 <0.2.0` and speaks `collector-sdk/v1alpha1` over the process
+`0.3.0`, collector kind `package_registry`. It declares Eshu core
+`>=0.1.1 <0.2.0` and speaks `collector-sdk/v1alpha1` over the process
 adapter.
 
 ## One claim, start to finish
@@ -42,7 +42,21 @@ document warnings); as `retryable` for rate limits, transport errors, and 5xx;
 and as `terminal` for auth denials, bad configuration, invalid
 evidence, and exhausted budgets. A failed claim emits no facts.
 Duplicate detection rides on `generation.freshness_hint`, a digest of
-every emitted fact.
+every emitted fact on a clean `complete` scan. A claim whose trusted
+stored host cursor still matches that digest, or whose registry answers
+`304` to the stored `ETag`, comes back as `unchanged` with zero facts.
+Committed `partial` and degraded `complete` claims (as well as
+empty-digest or invalid-cursor-update fallbacks) clear
+`generation.freshness_hint` so a stale clean digest is never copied onto
+a degraded generation, and emit the explicit
+`package-registry-unconfirmed` sentinel advance (`hold: false`, empty
+`etag` and `metadata`) instead of `hold: true`; core clears any stored
+`ETag` and metadata so the next claim skips `If-None-Match` and commits a
+full generation instead of stranding the graph on degraded data.
+`retryable` and `terminal` claims never emit a `cursor` object (and write
+only their failure JSON line on stderr unless an injected cursor was
+malformed as `ignored_invalid`). See
+[host scope cursor](../guides/operate.md#host-scope-cursor).
 
 ## Identity and grants
 
