@@ -26,7 +26,7 @@ registry said so and Eshu hasn't checked the package bytes itself.
 
 
 The component is `dev.eshu.collector.package_registry`, version
-`0.2.0`, collector kind `package_registry`. It declares Eshu core
+`0.2.1`, collector kind `package_registry`. It declares Eshu core
 `>=0.0.5 <0.2.0` and speaks `collector-sdk/v1alpha1` over the process
 adapter.
 

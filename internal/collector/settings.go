@@ -7,7 +7,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
+
+	"github.com/eshu-hq/eshu-collector-package-registry/internal/scopecursor"
 )
 
 // ConfigError reports an invalid activation config. Its text names config keys
@@ -111,6 +114,7 @@ type limitsJSON struct {
 // resolves the credential environment variables the config names. Unknown
 // keys fail closed so a misspelled limit cannot be silently ignored.
 func ParseSettings(raw map[string]any, instanceID string, getenv func(string) string) (Settings, error) {
+	raw, _ = stripHostScopeCursor(raw, nil)
 	var cfg activationConfig
 	encoded, err := json.Marshal(raw)
 	if err != nil {
@@ -188,6 +192,22 @@ func ParseSettings(raw map[string]any, instanceID string, getenv func(string) st
 		Limits:              limits.withDefaults(),
 		HostGitHubAppToken:  hostToken,
 	}, nil
+}
+
+// stripHostScopeCursor removes the host-injected host_scope_cursor key from the
+// activation config before strict decoding, so the key is tolerated and never
+// reaches DisallowUnknownFields. This release is tolerance-only: the cursor
+// value is never used, and the collector never emits a cursor. A malformed or
+// oversized cursor fails open to a normal full collection, never a terminal
+// error; one bounded diagnostic line names a closed reason token (never the
+// value) on log when log is non-nil. It returns the stripped config and the
+// closed invalid reason, empty when the cursor was absent or well-formed.
+func stripHostScopeCursor(raw map[string]any, log io.Writer) (map[string]any, string) {
+	_, _, stripped, invalidReason := scopecursor.ExtractFromConfig(raw)
+	if invalidReason != "" {
+		scopecursor.LogDecision(log, scopecursor.DecisionIgnoredInvalid, invalidReason)
+	}
+	return stripped, invalidReason
 }
 
 func resolveLimitsConfig(cfg *limitsJSON) (ResourceUse, error) {

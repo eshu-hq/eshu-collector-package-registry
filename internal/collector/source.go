@@ -73,7 +73,8 @@ func (h Handler) provider() MetadataProvider {
 func (h Handler) Handle(ctx context.Context, request Request) sdk.Result {
 	started := h.now()
 	claim := request.Claim
-	settings, err := ParseSettings(request.Config, claim.InstanceID, h.getenv)
+	config, _ := stripHostScopeCursor(request.Config, h.Log)
+	settings, err := ParseSettings(config, claim.InstanceID, h.getenv)
 	if err != nil {
 		// ConfigError text names config keys only and never quotes a
 		// configured value, so it is safe for the diagnostic log line.
