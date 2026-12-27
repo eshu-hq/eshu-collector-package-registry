@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -298,7 +299,10 @@ func TestRunClaimDigestMatchSurvivesRealObservationTime(t *testing.T) {
 	if first.State != sdk.ResultComplete || first.Cursor == nil || first.Cursor.ETag != "" {
 		t.Fatalf("claim 1 State=%q Cursor=%+v, want complete with no ETag", first.State, first.Cursor)
 	}
-	time.Sleep(20 * time.Millisecond) // the second fetch stamps a later time.Now()
+	afterFirst := time.Now()
+	for !time.Now().After(afterFirst) {
+		runtime.Gosched()
+	}
 
 	stdout2, stderr2 := runWithCursor(t, metadataURL, hostCursor(t, first.Cursor))
 	second := decodeWire(t, stdout2)
