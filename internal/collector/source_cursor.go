@@ -5,6 +5,7 @@ package collector
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
@@ -17,11 +18,14 @@ import (
 type ClaimOutcome struct {
 	Result sdk.Result
 	// Cursor is nil on retryable and terminal results and whenever the
-	// claim could not plan a cursor; a hold on a partial or degraded scan;
-	// an advance or refresh otherwise.
+	// claim could not plan a cursor; an explicit UnconfirmedCursorValue
+	// sentinel advance (hold=false, empty ETag/metadata) on a committed
+	// partial, degraded complete, empty-digest, or invalid-update-fallback
+	// scan; a clean advance or unchanged refresh otherwise.
 	Cursor *scopecursor.Update
-	// Decision is the closed cursor_decision label; empty when nothing needs
-	// logging.
+	// Decision is the closed cursor_decision label; empty when no
+	// scope_cursor stderr line should be emitted (such as retryable or
+	// terminal claims with no invalid host cursor).
 	Decision scopecursor.Decision
 	// Reason is the closed reason token, possibly empty.
 	Reason string
@@ -43,14 +47,18 @@ type claimCursor struct {
 	notModified bool
 }
 
-// Handle runs one claim and returns only the SDK result. It ignores the cursor
-// outcome; cmd/collector uses HandleClaim.
+// Handle runs one claim through HandleClaim and returns only the SDK result,
+// discarding the cursor update and stderr decision metadata. Any
+// host_scope_cursor in request.Config is still evaluated (including conditional
+// ETag fetches and ResultUnchanged short-circuits). cmd/collector calls
+// HandleClaim so it can encode the cursor update and log the cursor decision.
 func (h Handler) Handle(ctx context.Context, request Request) sdk.Result {
 	return h.HandleClaim(ctx, request).Result
 }
 
-// HandleClaim runs one claim and returns the result with the cursor update the
-// host persists. A malformed host_scope_cursor fails open to a full collection.
+// HandleClaim runs one claim and returns the SDK result together with the
+// optional cursor update the host persists and the closed stderr cursor
+// decision. A malformed host_scope_cursor fails open to a full collection.
 func (h Handler) HandleClaim(ctx context.Context, request Request) ClaimOutcome {
 	state, found, stripped, invalid := scopecursor.ExtractFromConfig(request.Config)
 	request.Config = stripped
@@ -67,9 +75,11 @@ func (c *claimCursor) begin(claim sdk.Claim, settings Settings, target FetchTarg
 }
 
 // conditional returns target carrying the stored ETag when the cursor is
-// trusted. Providers other than the single-request HTTP fetch ignore it.
+// trusted. A stored unconfirmed sentinel never sends If-None-Match, even if
+// tampered with metadata or an ETag. Providers other than the single-request
+// HTTP fetch ignore it.
 func (c *claimCursor) conditional(target FetchTarget) FetchTarget {
-	if !c.plan.resume {
+	if !c.plan.resume || c.in.state.CursorValue == "" || isUnconfirmedCursorValue(c.in.state.CursorValue) {
 		return target
 	}
 	if etag := cleanETag(c.in.state.ETag); etag != "" {
@@ -83,9 +93,9 @@ func (c *claimCursor) conditional(target FetchTarget) FetchTarget {
 // ETag. No metadata is read and no fact is emitted.
 func (h Handler) notModifiedResult(claim sdk.Claim, started time.Time, cur *claimCursor, document MetadataDocument) sdk.Result {
 	latency := h.now().Sub(started)
-	if cur.sentETag == "" || cur.in.state.CursorValue == "" {
-		// A 304 with no conditional request is a provider fault, not a state
-		// this claim can describe.
+	if cur.sentETag == "" || cur.in.state.CursorValue == "" || isUnconfirmedCursorValue(cur.in.state.CursorValue) {
+		// A 304 with no conditional request or against an unconfirmed cursor is
+		// a provider fault, not a state this claim can describe.
 		h.logFailure(claim, FailureInvalidEvidence, "not_modified", 0, 0, 0)
 		return failureResult(claim, started, Failure{Class: FailureInvalidEvidence, Terminal: true}, latency)
 	}
@@ -112,7 +122,7 @@ func finishCursor(result sdk.Result, cur *claimCursor) ClaimOutcome {
 	}
 	switch result.State {
 	case sdk.ResultPartial:
-		return heldOutcome(out, reasonPartial)
+		return unconfirmedOutcome(out, reasonPartial)
 	case sdk.ResultUnchanged:
 		if cur.notModified {
 			return withUpdate(out, confirmUpdate(cur, cur.etag), scopecursor.DecisionUnchanged, reasonETagMatch)
@@ -125,25 +135,36 @@ func finishCursor(result sdk.Result, cur *claimCursor) ClaimOutcome {
 	}
 }
 
-func heldOutcome(out ClaimOutcome, reason string) ClaimOutcome {
-	out.Cursor = scopecursor.Hold()
-	out.Decision, out.Reason = scopecursor.DecisionHeld, reason
+func unconfirmedUpdate() *scopecursor.Update {
+	return &scopecursor.Update{CursorValue: UnconfirmedCursorValue}
+}
+
+// unconfirmedOutcome clears generation.freshness_hint and emits the explicit
+// unconfirmed sentinel advance (hold=false, empty ETag/serial/watermark/metadata)
+// so core overwrites any prior ETag and metadata and forces an unconditional
+// full emit on the next claim.
+func unconfirmedOutcome(out ClaimOutcome, reason string) ClaimOutcome {
+	out.Result.Generation.FreshnessHint = ""
+	out.Cursor = unconfirmedUpdate()
+	out.Decision, out.Reason = scopecursor.DecisionAdvanced, reason
 	return out
 }
 
-// completeOutcome decides a complete result: hold when degraded, unchanged
-// when the fact digest still equals the trusted stored one, else advance.
+// completeOutcome decides a complete result: emit the unconfirmed sentinel when
+// degraded or missing a usable digest, unchanged when the fact digest still
+// equals the trusted stored one, else advance.
 func completeOutcome(out ClaimOutcome, cur *claimCursor) ClaimOutcome {
 	result := out.Result
 	if degradedResult(result) {
-		return heldOutcome(out, reasonDegraded)
+		return unconfirmedOutcome(out, reasonDegraded)
 	}
-	digest := result.Generation.FreshnessHint
-	if digest == "" {
-		// No digest means nothing stable to persist or compare.
-		return out
+	digest := strings.TrimSpace(result.Generation.FreshnessHint)
+	if digest == "" || isUnconfirmedCursorValue(digest) {
+		// No usable digest means nothing stable to confirm; clear any prior
+		// ETag and metadata so the next claim runs an unconditional full emit.
+		return unconfirmedOutcome(out, reasonNoDigest)
 	}
-	if cur.plan.resume && digest == cur.in.state.CursorValue {
+	if cur.plan.resume && !isUnconfirmedCursorValue(cur.in.state.CursorValue) && digest == cur.in.state.CursorValue {
 		unchanged := unchangedResult(result.Claim, result.Generation.ObservedAt, digest, sourceLatencyMS(result))
 		if _, err := sdk.NewValidator(Contract()).ValidateResult(unchanged); err == nil {
 			out.Result = unchanged
@@ -174,12 +195,19 @@ func confirmUpdate(cur *claimCursor, etag string) *scopecursor.Update {
 	}
 }
 
-// withUpdate attaches update unless it breaks a wire bound, in which case the
-// claim ships its result with no cursor change instead of failing at encode.
+// withUpdate attaches update unless it breaks a wire bound, in which case a
+// committed result falls back to the unconfirmed sentinel advance instead of
+// leaving a prior stored cursor pinned or failing at encode. Retryable and
+// terminal results never carry a cursor.
 func withUpdate(out ClaimOutcome, update *scopecursor.Update, decision scopecursor.Decision, reason string) ClaimOutcome {
 	if err := scopecursor.ValidateUpdate(update); err != nil {
-		out.Cursor = nil
-		return out
+		switch out.Result.State {
+		case sdk.ResultComplete, sdk.ResultPartial, sdk.ResultUnchanged:
+			return unconfirmedOutcome(out, reasonInvalidUpdate)
+		default:
+			out.Cursor = nil
+			return out
+		}
 	}
 	out.Cursor = update
 	out.Decision, out.Reason = decision, reason

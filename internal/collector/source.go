@@ -352,7 +352,7 @@ func (h Handler) finalizeResult(
 	}
 	var result sdk.Result
 	if status == sdk.ResultPartial {
-		result = partialResult(claim, started, facts, warningCount, packageFreshnessHint(facts), latency)
+		result = partialResult(claim, started, facts, warningCount, "", latency)
 	} else {
 		result = completeResult(claim, started, facts, warningCount, packageFreshnessHint(facts), latency)
 	}

@@ -4,6 +4,7 @@
 package collector
 
 import (
+	"strings"
 	"time"
 
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
@@ -16,6 +17,13 @@ const (
 	// digest (packageFreshnessHint). Bump it to force every stored cursor to
 	// miss.
 	CursorDigestVersion = "pkg-registry-cursor-v1"
+	// UnconfirmedCursorValue is the sentinel cursor_value emitted on committed
+	// partial or degraded complete results (and empty-digest or invalid-update
+	// fallbacks). Advancing to it with empty ETag and metadata causes core's
+	// CompareAndAdvanceCursorQuery to clear any prior ETag and metadata so the
+	// next claim runs an unconditional full emit instead of stranding the graph
+	// on degraded data.
+	UnconfirmedCursorValue = "package-registry-unconfirmed"
 	// FullReconcileMaxAge is the longest a stored cursor may short-circuit a
 	// claim before a full read and a full fact emit are forced. It bounds how
 	// long a host-side loss of facts stays unrepaired.
@@ -29,6 +37,7 @@ const (
 // Closed reason tokens that accompany a cursor decision on stderr.
 const (
 	reasonNoCursor      = "no_cursor"
+	reasonUnconfirmed   = "unconfirmed"
 	reasonGuardMismatch = "guard_mismatch"
 	reasonBackstopDue   = "backstop_due"
 	reasonClockSkew     = "clock_skew"
@@ -38,6 +47,7 @@ const (
 	reasonETagMatch     = "etag_not_modified"
 	reasonPartial       = "partial"
 	reasonDegraded      = "degraded"
+	reasonInvalidUpdate = "invalid_update"
 )
 
 // cursorInput is the host-owned cursor state for one claim, as extracted from
@@ -70,6 +80,8 @@ func planCursor(in cursorInput, fingerprint string, now time.Time) cursorPlan {
 		plan.decision, plan.reason = scopecursor.DecisionIgnoredInvalid, in.invalidReason
 	case !in.found:
 		plan.decision, plan.reason = scopecursor.DecisionMiss, reasonNoCursor
+	case isUnconfirmedCursorValue(state.CursorValue):
+		plan.reason = reasonUnconfirmed
 	case !scopecursor.GuardMatch(state, fingerprint, CursorDigestVersion):
 		plan.reason = reasonGuardMismatch
 	case fullAtAhead(state, now):
@@ -82,6 +94,10 @@ func planCursor(in cursorInput, fingerprint string, now time.Time) cursorPlan {
 		plan.resume = true
 	}
 	return plan
+}
+
+func isUnconfirmedCursorValue(value string) bool {
+	return strings.TrimSpace(value) == UnconfirmedCursorValue
 }
 
 func fullAtOf(state scopecursor.State) (time.Time, bool) {
@@ -124,7 +140,8 @@ func unchangedResult(claim sdk.Claim, observedAt time.Time, hint string, latency
 
 // degradedResult reports a complete result that still carries a warning: a
 // status warning count, a partial or warning status, or a warning fact. Such a
-// scan must hold the cursor, never advance it.
+// scan must clear generation.freshness_hint and advance the cursor to
+// UnconfirmedCursorValue so the next claim runs an unconditional full emit.
 func degradedResult(result sdk.Result) bool {
 	for _, status := range result.Statuses {
 		if status.WarningCount > 0 || status.Partial || status.Class == sdk.StatusWarning {

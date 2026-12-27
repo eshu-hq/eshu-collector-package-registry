@@ -27,3 +27,15 @@ without a producer grant. The nine requests live in
 [concepts](../concepts/README.md) for how grants and identity work,
 and [seed and enable](../guides/seed-and-enable.md) for recording
 them.
+
+## Generation freshness and unconfirmed cursor sentinel
+
+Clean `complete` claims stamp `generation.freshness_hint` with the
+content digest (`packageFreshnessHint`) of the emitted facts above and
+advance the host scope cursor to that digest. Any committed `partial`
+claim (such as one emitting `package_registry.warning`) or degraded
+`complete` claim clears `generation.freshness_hint` and advances the
+cursor to `package-registry-unconfirmed` (`hold: false`, empty `etag`
+and `metadata`) so a prior clean digest or `ETag` cannot short-circuit
+the next claim as `unchanged`. `retryable` and `terminal` claims emit no
+facts and no `cursor` object.

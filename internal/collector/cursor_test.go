@@ -289,7 +289,7 @@ func TestJustInsideAgeCapStaysUnchanged(t *testing.T) {
 	}
 }
 
-func TestPartialResultHoldsCursor(t *testing.T) {
+func TestPartialResultEmitsUnconfirmedSentinel(t *testing.T) {
 	t.Parallel()
 
 	provider := &etagProvider{doc: baseDoc(), etag: `"v1"`}
@@ -310,18 +310,16 @@ func TestPartialResultHoldsCursor(t *testing.T) {
 				if out.Result.State != sdk.ResultPartial {
 					t.Fatalf("State=%q, want partial", out.Result.State)
 				}
-				if out.Cursor == nil || !out.Cursor.Hold || out.Cursor.CursorValue != "" || out.Cursor.ETag != "" || len(out.Cursor.Metadata) != 0 {
-					t.Fatalf("Cursor = %+v, want an explicit hold with no advance fields", out.Cursor)
+				if out.Result.Generation.FreshnessHint != "" {
+					t.Fatalf("FreshnessHint = %q, want empty on partial result", out.Result.Generation.FreshnessHint)
 				}
-				if out.Decision != scopecursor.DecisionHeld || out.Reason != reasonPartial {
-					t.Fatalf("decision = %q/%q, want held/partial", out.Decision, out.Reason)
-				}
+				assertUnconfirmedSentinel(t, out, reasonPartial)
 			}
 		})
 	}
 }
 
-func TestDegradedCompleteResultHoldsCursor(t *testing.T) {
+func TestDegradedCompleteResultEmitsUnconfirmedSentinel(t *testing.T) {
 	t.Parallel()
 
 	claim := testClaim(cursorScopeID)
@@ -335,12 +333,13 @@ func TestDegradedCompleteResultHoldsCursor(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			result.Generation.FreshnessHint = "digest"
+			result.Generation.FreshnessHint = "stale-clean-digest"
 			cur := &claimCursor{planned: true, plan: planCursor(cursorInput{}, "fp", cursorT0), now: cursorT0}
 			out := finishCursor(result, cur)
-			if out.Cursor == nil || !out.Cursor.Hold || out.Decision != scopecursor.DecisionHeld || out.Reason != reasonDegraded {
-				t.Fatalf("outcome = %+v/%q/%q, want a degraded hold", out.Cursor, out.Decision, out.Reason)
+			if out.Result.Generation.FreshnessHint != "" {
+				t.Fatalf("FreshnessHint = %q, want empty on degraded complete result", out.Result.Generation.FreshnessHint)
 			}
+			assertUnconfirmedSentinel(t, out, reasonDegraded)
 		})
 	}
 }
@@ -393,7 +392,7 @@ func TestNotModifiedWithoutConditionalRequestFailsTerminal(t *testing.T) {
 	}
 }
 
-func TestEmptyDigestNeverPersistsOrMatches(t *testing.T) {
+func TestEmptyDigestEmitsUnconfirmedSentinel(t *testing.T) {
 	t.Parallel()
 
 	claim := testClaim(cursorScopeID)
@@ -405,9 +404,10 @@ func TestEmptyDigestNeverPersistsOrMatches(t *testing.T) {
 	}
 	result := sdk.Result{State: sdk.ResultComplete, Claim: claim}
 	out := finishCursor(result, cur)
-	if out.Cursor != nil || out.Result.State != sdk.ResultComplete {
-		t.Fatalf("outcome = %+v, want a complete result with no cursor for an empty digest", out)
+	if out.Result.State != sdk.ResultComplete || out.Result.Generation.FreshnessHint != "" {
+		t.Fatalf("result = %+v, want complete with empty freshness hint", out.Result)
 	}
+	assertUnconfirmedSentinel(t, out, reasonNoDigest)
 }
 
 func TestOversizedETagIsDroppedNotFatal(t *testing.T) {
@@ -424,12 +424,22 @@ func TestOversizedETagIsDroppedNotFatal(t *testing.T) {
 	}
 }
 
-func TestCursorUpdateBoundViolationShipsResultWithoutCursor(t *testing.T) {
+func TestCursorUpdateBoundViolationFallsBackToSentinel(t *testing.T) {
 	t.Parallel()
 
-	out := withUpdate(ClaimOutcome{}, &scopecursor.Update{CursorValue: strings.Repeat("x", scopecursor.MaxCursorValueBytes+1)}, scopecursor.DecisionAdvanced, "r")
-	if out.Cursor != nil || out.Decision != "" {
-		t.Fatalf("outcome = %+v, want the invalid update dropped", out)
+	bad := &scopecursor.Update{CursorValue: strings.Repeat("x", scopecursor.MaxCursorValueBytes+1)}
+	for _, state := range []sdk.ResultState{sdk.ResultComplete, sdk.ResultPartial} {
+		out := withUpdate(ClaimOutcome{Result: sdk.Result{State: state, Generation: sdk.Generation{FreshnessHint: "stale"}}}, bad, scopecursor.DecisionAdvanced, "r")
+		if out.Result.Generation.FreshnessHint != "" {
+			t.Fatalf("state=%q FreshnessHint=%q, want cleared", state, out.Result.Generation.FreshnessHint)
+		}
+		assertUnconfirmedSentinel(t, out, reasonInvalidUpdate)
+	}
+	for _, state := range []sdk.ResultState{sdk.ResultRetryable, sdk.ResultTerminal, ""} {
+		out := withUpdate(ClaimOutcome{Result: sdk.Result{State: state}}, bad, scopecursor.DecisionAdvanced, "r")
+		if out.Cursor != nil || out.Decision != "" {
+			t.Fatalf("state=%q outcome = %+v, want invalid update dropped with no cursor", state, out)
+		}
 	}
 }
 

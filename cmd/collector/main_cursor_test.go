@@ -29,6 +29,8 @@ type etagRegistry struct {
 	seen     []string
 	status   int
 	omitETag bool
+	body     string
+	etag     string
 }
 
 // noETag makes the registry omit the ETag header, so only the fact digest can
@@ -39,26 +41,39 @@ func (e *etagRegistry) noETag() {
 	e.omitETag = true
 }
 
+func (e *etagRegistry) setResponse(body, etag string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.body = body
+	e.etag = etag
+}
+
 func (e *etagRegistry) start(t *testing.T) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.mu.Lock()
 		e.seen = append(e.seen, r.Header.Get("If-None-Match"))
-		forced, omit := e.status, e.omitETag
+		forced, omit, body, etag := e.status, e.omitETag, e.body, e.etag
 		e.mu.Unlock()
+		if body == "" {
+			body = packument
+		}
+		if etag == "" {
+			etag = `"left-pad-v1"`
+		}
 		if forced != 0 {
 			w.WriteHeader(forced)
 			return
 		}
 		if !omit {
-			w.Header().Set("ETag", `"left-pad-v1"`)
+			w.Header().Set("ETag", etag)
 		}
-		if !omit && r.Header.Get("If-None-Match") == `"left-pad-v1"` {
+		if !omit && r.Header.Get("If-None-Match") == etag {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if _, err := w.Write([]byte(packument)); err != nil {
+		if _, err := w.Write([]byte(body)); err != nil {
 			t.Errorf("Write() error = %v", err)
 		}
 	}))
@@ -68,13 +83,20 @@ func (e *etagRegistry) start(t *testing.T) *httptest.Server {
 
 func runWithCursor(t *testing.T, metadataURL string, cursor map[string]any) (stdout, stderr string) {
 	t.Helper()
+	return runWithTargetAndCursor(t, metadataURL, 0, cursor)
+}
+
+func runWithTargetAndCursor(t *testing.T, metadataURL string, versionLimit int, cursor map[string]any) (stdout, stderr string) {
+	t.Helper()
 	const scopeID = "npm://registry.npmjs.org/left-pad"
-	config := map[string]any{
-		"targets": []any{map[string]any{
-			"provider": "npm", "ecosystem": "npm", "registry": "https://registry.npmjs.org",
-			"scope_id": scopeID, "packages": []any{"left-pad"}, "metadata_url": metadataURL,
-		}},
+	target := map[string]any{
+		"provider": "npm", "ecosystem": "npm", "registry": "https://registry.npmjs.org",
+		"scope_id": scopeID, "packages": []any{"left-pad"}, "metadata_url": metadataURL,
 	}
+	if versionLimit > 0 {
+		target["version_limit"] = versionLimit
+	}
+	config := map[string]any{"targets": []any{target}}
 	if cursor != nil {
 		config[scopecursor.HostConfigKey] = cursor
 	}
@@ -115,7 +137,11 @@ func hostCursor(t *testing.T, update *scopecursor.Update) map[string]any {
 		t.Fatal(err)
 	}
 	cursor["cas_version"] = float64(1)
-	cursor["updated_at"] = update.Metadata[scopecursor.MetaFullAt]
+	if fullAt := update.Metadata[scopecursor.MetaFullAt]; fullAt != "" {
+		cursor["updated_at"] = fullAt
+	} else {
+		cursor["updated_at"] = time.Now().UTC().Format(time.RFC3339)
+	}
 	return cursor
 }
 
@@ -173,12 +199,65 @@ func TestRunClaimRetryableEmitsNoCursor(t *testing.T) {
 	registry.mu.Lock()
 	registry.status = http.StatusServiceUnavailable
 	registry.mu.Unlock()
-	stdout2, _ := runWithCursor(t, metadataURL, hostCursor(t, first.Cursor))
+	stdout2, stderr2 := runWithCursor(t, metadataURL, hostCursor(t, first.Cursor))
 	if strings.Contains(stdout2, `"cursor"`) {
 		t.Fatalf("retryable stdout carries a cursor: %s", stdout2)
 	}
+	if strings.Contains(stderr2, `"event":"scope_cursor"`) {
+		t.Fatalf("retryable stderr unexpectedly logged scope_cursor: %s", stderr2)
+	}
 	if got := decodeWire(t, stdout2).State; got != sdk.ResultRetryable {
 		t.Fatalf("State=%q, want retryable", got)
+	}
+}
+
+// TestRunClaimCleanPartialCleanThroughBinary proves end-to-end through the
+// real binary and HTTP client that a partial claim emits the unconfirmed
+// sentinel (clearing stored ETag and metadata), so the next clean claim skips
+// If-None-Match and commits the full fact set instead of returning unchanged.
+func TestRunClaimCleanPartialCleanThroughBinary(t *testing.T) {
+	t.Parallel()
+
+	const twoVersions = `{"name": "left-pad", "versions": {"1.3.0": {"dist": {"tarball": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz"}}, "1.4.0": {"dist": {"tarball": "https://registry.npmjs.org/left-pad/-/left-pad-1.4.0.tgz"}}}}`
+
+	registry := &etagRegistry{}
+	server := registry.start(t)
+	metadataURL := server.URL + "/left-pad"
+
+	// Claim 1: clean A with version_limit=1 and ETag "left-pad-v1".
+	stdout1, _ := runWithTargetAndCursor(t, metadataURL, 1, nil)
+	first := decodeWire(t, stdout1)
+	if first.State != sdk.ResultComplete || first.Cursor == nil || first.Cursor.ETag != `"left-pad-v1"` {
+		t.Fatalf("claim 1 State=%q Cursor=%+v, want complete with ETag", first.State, first.Cursor)
+	}
+
+	// Claim 2: truncated partial B (2 versions with version_limit=1) emits sentinel.
+	registry.setResponse(twoVersions, `"left-pad-v2"`)
+	stdout2, stderr2 := runWithTargetAndCursor(t, metadataURL, 1, hostCursor(t, first.Cursor))
+	second := decodeWire(t, stdout2)
+	if second.State != sdk.ResultPartial || second.Generation.FreshnessHint != "" {
+		t.Fatalf("claim 2 State=%q FreshnessHint=%q, want partial with empty freshness_hint", second.State, second.Generation.FreshnessHint)
+	}
+	if second.Cursor == nil || second.Cursor.Hold || second.Cursor.CursorValue != collector.UnconfirmedCursorValue ||
+		second.Cursor.ETag != "" || len(second.Cursor.Metadata) != 0 {
+		t.Fatalf("claim 2 Cursor=%+v, want unconfirmed sentinel with empty etag/metadata", second.Cursor)
+	}
+	if !strings.Contains(stderr2, `"cursor_decision":"advanced"`) || !strings.Contains(stderr2, `"reason":"partial"`) || strings.Contains(stderr2, `"held"`) {
+		t.Fatalf("claim 2 stderr=%q, want advanced/partial and never held", stderr2)
+	}
+
+	// Claim 3: clean A returns with the original ETag "left-pad-v1".
+	registry.setResponse(packument, `"left-pad-v1"`)
+	stdout3, stderr3 := runWithTargetAndCursor(t, metadataURL, 1, hostCursor(t, second.Cursor))
+	third := decodeWire(t, stdout3)
+	if third.State != sdk.ResultComplete || len(third.Facts) != len(first.Facts) {
+		t.Fatalf("claim 3 State=%q facts=%d, want complete with %d facts", third.State, len(third.Facts), len(first.Facts))
+	}
+	if !strings.Contains(stderr3, `"cursor_decision":"advanced"`) || !strings.Contains(stderr3, `"reason":"unconfirmed"`) {
+		t.Fatalf("claim 3 stderr=%q, want advanced/unconfirmed", stderr3)
+	}
+	if len(registry.seen) != 3 || registry.seen[0] != "" || registry.seen[1] != `"left-pad-v1"` || registry.seen[2] != "" {
+		t.Fatalf("If-None-Match seen=%q, want none, ETag, then none on claim 3", registry.seen)
 	}
 }
 
