@@ -65,10 +65,7 @@ and [configuration](docs/reference/configuration.md#credentials)).
 | [Concepts](docs/concepts/README.md) | What it does, the facts story, identity and grants, and what it never does |
 | [Configuration](docs/reference/configuration.md) | Every setting, credentials, limits, and identity on a switch |
 | [Facts](docs/reference/facts.md) | The fact kinds, schemas, and confidence, mirroring the manifest |
-| [Seed and enable](docs/guides/seed-and-enable.md) | Installing the image into a component folder and getting an activation live |
-| [Operate](docs/guides/operate.md) | Day-to-day signals: what the host shows you and every failure class |
-| [Troubleshoot](docs/guides/troubleshoot.md) | When a claim keeps failing and you only have a class to go on |
-| [Release](docs/guides/release.md) | Building, testing, tagging, and verifying a published image |
+| [Guides](docs/guides/README.md) | Seed and enable, operate, troubleshoot, and release |
 | [Diagrams](docs/diagrams/README.md) | Every diagram, each with a text version |
 | [Example config](config.example.yaml) | A full activation with comments, ready to copy |
 | [Manifest](internal/collector/manifest.yaml) | Component identity, fact list, and the core version range |
@@ -90,7 +87,7 @@ and [configuration](docs/reference/configuration.md#credentials)).
 - [eshu-deploy](https://github.com/eshu-hq/eshu-deploy) is related
   reading for deployment examples only. It isn't a dependency, and
   nothing in this tree references it outside this list.
-- [Collector and Reducer Readiness](https://github.com/eshu-hq/eshu/blob/main/docs/public/reference/collector-reducer-readiness.md) and the 31-repo
+- [Collector and Reducer Readiness](https://github.com/eshu-hq/eshu/blob/main/docs/public/reference/collector-reducer-readiness.md) and the
   [Repository Map](https://github.com/eshu-hq/eshu/blob/main/REPOSITORIES.md) in Eshu core.
 
 ## Development

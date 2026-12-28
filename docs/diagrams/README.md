@@ -44,3 +44,17 @@ the target, fetches one document, parses it, and returns facts for the
 host to validate and commit. Composer has no native adapter and
 resolves to a partial result with an unsupported_metadata_source
 warning.
+
+## Auth and permissions
+
+How credentials reach private registries and catalogs without entering facts or logs.
+
+```mermaid
+flowchart LR
+  ENV["bearer_token_env / basic env / host_minted"] --> C["This collector (read-only)"]
+  C -->|"GET metadata (or Artifactory AQL POST)"| REG["Package registry / catalog"]
+  REG -->|"metadata document"| C
+  C -->|"facts (no secrets)"| H["Eshu host (producer grants)"]
+```
+
+Text version: public feeds are unauthenticated `GET` requests. Private feeds, GitHub Packages (`read:packages` / Packages: Read), and JFrog Artifactory (Repository Read) pass tokens by environment reference or `host_minted` App token, attached only to the configured origin and stripped on cross-host redirects. The host accepts the 9 emitted fact kinds only with core producer grants (`grant.example.json`).

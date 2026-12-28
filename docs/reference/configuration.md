@@ -41,7 +41,7 @@ to `HandleClaim` (still evaluating `host_scope_cursor`) and returns only
 sentinel advance (`hold: false`, empty `etag` and `metadata`); `retryable`
 and `terminal` claims omit `"cursor"` and log only their failure JSON line
 on stderr unless an injected cursor was `ignored_invalid`. See
-[host scope cursor](../guides/operate.md#host-scope-cursor).
+[host scope cursor](../guides/README.md#host-scope-cursor).
 
 The derived-targets block (`derive_from_owned_packages`) takes
 `enabled`, `ecosystems`, `package_limit`, and `version_limit`. It only

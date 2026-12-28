@@ -44,10 +44,10 @@ weekly issue).
 
 ## Coverage floor
 
-The `race` job fails below `COVERAGE_FLOOR` in `ci.yml`. The floor starts
-at the measured post-cleanup baseline and may only rise toward the 90%
-target as tests land. Never lower it, exclude packages silently, or
-delete assertions to move the number.
+The `race` job fails below `coverage-floor` in `.github/workflows/ci.yml`
+(currently `93.1%`, passed to the shared `go-collector-ci` workflow). The
+floor may only rise as tests land. Never lower it, exclude packages silently,
+or delete assertions to move the number.
 
 ## Fixture-only CI
 
