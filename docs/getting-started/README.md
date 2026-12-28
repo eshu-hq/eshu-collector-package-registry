@@ -16,7 +16,7 @@ claim to succeed.
    [grant.example.json](../../grant.example.json) with
    `scripts/record-grants.sh`.
 4. Seed the image and enable the activation (see
-   [seed and enable](../guides/seed-and-enable.md)). Heads-up if you are
+   [seed and enable](../guides/README.md#seed-and-enable)). Heads-up if you are
    replacing the in-tree collector: here the activation values must
    equal the in-tree ones, including the instance ID. That's different
    from some sibling collectors, so read the live values first and run
@@ -27,5 +27,5 @@ claim to succeed.
 Where to go next: [concepts](../concepts/README.md) for the mental
 model, the [configuration reference](../reference/configuration.md)
 for every setting, [facts](../reference/facts.md) for what comes out,
-and [troubleshoot](../guides/troubleshoot.md) when the first claim
+and [troubleshoot](../guides/README.md#troubleshoot) when the first claim
 doesn't land.

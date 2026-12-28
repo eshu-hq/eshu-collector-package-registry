@@ -25,7 +25,7 @@ Every kind above belongs to Eshu core, so the host won't accept it
 without a producer grant. The nine requests live in
 [grant.example.json](../../grant.example.json); see
 [concepts](../concepts/README.md) for how grants and identity work,
-and [seed and enable](../guides/seed-and-enable.md) for recording
+and [seed and enable](../guides/README.md#seed-and-enable) for recording
 them.
 
 ## Generation freshness and unconfirmed cursor sentinel

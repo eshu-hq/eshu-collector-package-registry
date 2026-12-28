@@ -56,7 +56,7 @@ full generation instead of stranding the graph on degraded data.
 `retryable` and `terminal` claims never emit a `cursor` object (and write
 only their failure JSON line on stderr unless an injected cursor was
 malformed as `ignored_invalid`). See
-[host scope cursor](../guides/operate.md#host-scope-cursor).
+[host scope cursor](../guides/README.md#host-scope-cursor).
 
 ## Identity and grants
 

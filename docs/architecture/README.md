@@ -44,7 +44,7 @@ adapter.
 - `internal/collector/manifest.yaml` is embedded into the binary and declares identity,
   the fact list, and the core range. It keeps an all-zero placeholder
   image digest on purpose; the deployed digest is stamped at seed
-  time (see [seed and enable](../guides/seed-and-enable.md)).
+  time (see [seed and enable](../guides/README.md#seed-and-enable)).
 - Boundary tests fail the build if this repo ever imports Eshu core
   internals or another collector.
 

@@ -13,10 +13,7 @@ the reference.
 | [Diagrams](diagrams/README.md) | Every diagram in one place, each with a text version |
 | [Configuration](reference/configuration.md) | Every setting, credentials, limits, identity on a switch, and the exact version pins |
 | [Facts](reference/facts.md) | The fact kinds, schemas, and confidence, mirroring the manifest |
-| [Seed and enable](guides/seed-and-enable.md) | Installing the image into a component folder and getting an activation live |
-| [Operate](guides/operate.md) | Day-to-day signals: what the host shows you and every failure class |
-| [Troubleshoot](guides/troubleshoot.md) | When a claim keeps failing and you only have a class to go on |
-| [Release](guides/release.md) | Building, testing, tagging, and verifying a published image |
+| [Guides](guides/README.md) | Seed and enable, operate, troubleshoot, and release |
 | [Contributing](../CONTRIBUTING.md) | Local setup, `make ci`, and pull-request rules |
 
 Back to the [project README](../README.md).
