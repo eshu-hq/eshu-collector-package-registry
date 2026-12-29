@@ -206,7 +206,7 @@ func ParseSettings(raw map[string]any, instanceID string, getenv func(string) st
 func stripHostScopeCursor(raw map[string]any, log io.Writer) (map[string]any, string) {
 	_, _, stripped, invalidReason := scopecursor.ExtractFromConfig(raw)
 	if invalidReason != "" {
-		scopecursor.LogDecision(log, scopecursor.DecisionIgnoredInvalid, invalidReason)
+		LogCursorDecision(log, scopecursor.DecisionIgnoredInvalid, invalidReason)
 	}
 	return stripped, invalidReason
 }

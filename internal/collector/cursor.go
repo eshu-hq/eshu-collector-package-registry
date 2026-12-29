@@ -4,6 +4,8 @@
 package collector
 
 import (
+	"encoding/json"
+	"io"
 	"strings"
 	"time"
 
@@ -154,4 +156,69 @@ func degradedResult(result sdk.Result) bool {
 		}
 	}
 	return false
+}
+
+// LogCursorDecision writes one bounded scope_cursor JSON diagnostic line to w.
+// SDK scopecursor.LogDecision normalizes every reason outside its invalid-reason
+// set to "other", which collapses this collector's closed sub-reasons
+// (partial, unconfirmed, digest_match, digest_changed, etag_not_modified, and
+// so on). This helper preserves the identical wire JSON shape with an explicit
+// closed allowlist: any decision or reason outside the closed sets records as
+// "other" so an untrusted string can never leak onto stderr.
+func LogCursorDecision(w io.Writer, decision scopecursor.Decision, reason string) {
+	if w == nil {
+		return
+	}
+	record := struct {
+		Event          string               `json:"event"`
+		CursorDecision scopecursor.Decision `json:"cursor_decision"`
+		Reason         string               `json:"reason,omitempty"`
+	}{
+		Event:          "scope_cursor",
+		CursorDecision: boundedCursorDecision(decision),
+		Reason:         boundedCursorReason(reason),
+	}
+	if err := json.NewEncoder(w).Encode(record); err != nil {
+		return
+	}
+}
+
+func boundedCursorDecision(decision scopecursor.Decision) scopecursor.Decision {
+	switch decision {
+	case scopecursor.DecisionMiss,
+		scopecursor.DecisionUnchanged,
+		scopecursor.DecisionAdvanced,
+		scopecursor.DecisionHeld,
+		scopecursor.DecisionIgnoredInvalid,
+		scopecursor.DecisionBackstopForced:
+		return decision
+	default:
+		return scopecursor.Decision("other")
+	}
+}
+
+func boundedCursorReason(reason string) string {
+	switch reason {
+	case "",
+		reasonNoCursor,
+		reasonUnconfirmed,
+		reasonGuardMismatch,
+		reasonBackstopDue,
+		reasonClockSkew,
+		reasonNoDigest,
+		reasonDigestMatch,
+		reasonDigestChanged,
+		reasonETagMatch,
+		reasonPartial,
+		reasonDegraded,
+		reasonInvalidUpdate,
+		scopecursor.InvalidReasonNotObject,
+		scopecursor.InvalidReasonDecodeFailed,
+		scopecursor.InvalidReasonBoundsExceeded,
+		scopecursor.InvalidReasonInvalidTime,
+		scopecursor.InvalidReasonInvalidMetadata:
+		return reason
+	default:
+		return "other"
+	}
 }

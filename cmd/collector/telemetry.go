@@ -61,9 +61,14 @@ func collectAndAttach(ctx context.Context, rt *sdkotel.CollectorRuntime, outcome
 		return outcome
 	}
 	limit := collector.ResultByteLimit(request, getenv)
-	result, dropped := collector.AttachTelemetry(outcome.Result, outcome.Cursor, telemetry, limit)
+	result, dropped, marshalErr := collector.AttachTelemetry(outcome.Result, outcome.Cursor, telemetry, limit)
 	outcome.Result = result
-	if dropped {
+	if marshalErr != nil {
+		rt.Logger.WarnContext(collectCtx, "telemetry marshal failed",
+			telemetrycontract.EventAttr("collector.telemetry_marshal_failed"),
+			slog.String(telemetrycontract.LogKeyCollectorKind, collector.CollectorKind),
+		)
+	} else if dropped {
 		rt.Logger.WarnContext(collectCtx, "telemetry dropped over result budget",
 			telemetrycontract.EventAttr("collector.telemetry_dropped_over_budget"),
 			slog.String(telemetrycontract.LogKeyCollectorKind, collector.CollectorKind),
@@ -86,7 +91,7 @@ func logClaimCompleted(ctx context.Context, rt *sdkotel.CollectorRuntime, outcom
 	}
 	for _, status := range outcome.Result.Statuses {
 		if status.FailureClass != "" {
-			attrs = append(attrs, telemetrycontract.FailureClassAttr(status.FailureClass))
+			attrs = append(attrs, telemetrycontract.FailureClassAttr(collector.BoundedFailureClass(status.FailureClass)))
 			break
 		}
 	}

@@ -179,7 +179,7 @@ func (h Handler) fetchDocument(ctx context.Context, cur *claimCursor, target Fet
 		case isMetadataTooLarge(err):
 			rawClass = failureClassMetadataTooLarge
 		}
-		class := boundedFailureClass(rawClass)
+		class := BoundedFailureClass(rawClass)
 		span.SetAttributes(attribute.String("failure_class", class))
 		span.SetStatus(codes.Error, class)
 	} else {

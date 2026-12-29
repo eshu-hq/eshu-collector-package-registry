@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -163,18 +164,22 @@ func TestHandlerRecordsLiveTelemetryAndSpans(t *testing.T) {
 	if !ok || len(claimHist.DataPoints) == 0 {
 		t.Fatalf("missing %s histogram", MetricClaimDurationSeconds)
 	}
-	if got := claimHist.DataPoints[0].Bounds; len(got) == 0 || got[0] != 0.01 || got[len(got)-1] != 300 {
-		t.Errorf("seconds bounds = %v, want explicit 0.01..300", got)
+	if got := claimHist.DataPoints[0].Bounds; !slices.Equal(got, secondsBuckets) {
+		t.Errorf("claim duration bounds = %v, want %v", got, secondsBuckets)
 	}
 	fetchBytes, ok := byteHist[MetricFetchBytes]
 	if !ok || len(fetchBytes.DataPoints) == 0 {
 		t.Fatalf("missing %s histogram", MetricFetchBytes)
 	}
-	if got := fetchBytes.DataPoints[0].Bounds; len(got) == 0 || got[0] != 256 || got[len(got)-1] != 4194304 {
-		t.Errorf("bytes bounds = %v, want explicit 256..4194304", got)
+	if got := fetchBytes.DataPoints[0].Bounds; !slices.Equal(got, bytesBuckets) {
+		t.Errorf("fetch bytes bounds = %v, want %v", got, bytesBuckets)
 	}
-	if _, ok := secHist[MetricFetchDurationSeconds]; !ok {
-		t.Errorf("missing %s histogram", MetricFetchDurationSeconds)
+	fetchDur, ok := secHist[MetricFetchDurationSeconds]
+	if !ok || len(fetchDur.DataPoints) == 0 {
+		t.Fatalf("missing %s histogram", MetricFetchDurationSeconds)
+	}
+	if got := fetchDur.DataPoints[0].Bounds; !slices.Equal(got, secondsBuckets) {
+		t.Errorf("fetch duration bounds = %v, want %v", got, secondsBuckets)
 	}
 }
 
@@ -359,11 +364,11 @@ func TestBoundedLabelsRejectUntrustedValues(t *testing.T) {
 	if got := boundedState(sdk.ResultState("bogus-secret")); got != "other" {
 		t.Errorf("boundedState(bogus) = %q, want other", got)
 	}
-	if got := boundedFailureClass(FailureInvalidConfig); got != FailureInvalidConfig {
-		t.Errorf("boundedFailureClass(invalid_config) = %q", got)
+	if got := BoundedFailureClass(FailureInvalidConfig); got != FailureInvalidConfig {
+		t.Errorf("BoundedFailureClass(invalid_config) = %q", got)
 	}
-	if got := boundedFailureClass("secret-token-value"); got != "other" {
-		t.Errorf("boundedFailureClass(secret) = %q, want other", got)
+	if got := BoundedFailureClass("secret-token-value"); got != "other" {
+		t.Errorf("BoundedFailureClass(secret) = %q, want other", got)
 	}
 	if got := boundedFactKind(FactKindPackage); got != FactKindPackage {
 		t.Errorf("boundedFactKind(package) = %q", got)
@@ -381,38 +386,53 @@ func TestBoundedLabelsRejectUntrustedValues(t *testing.T) {
 
 // TestAttachTelemetryEnforcesMaxResultBytesAfterAttach proves telemetry is
 // dropped (facts survive) when attaching it pushes the wire encoding over
-// MaxResultBytes, and kept when it fits.
+// MaxResultBytes, kept when it fits, and returns dropped=false with a bounded
+// error when wire marshaling fails.
 func TestAttachTelemetryEnforcesMaxResultBytesAfterAttach(t *testing.T) {
 	t.Parallel()
 
 	result := completeResult(telemetryRequest().Claim, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), nil, 0, "hint", 0)
 	telemetry := &sdk.Telemetry{Counters: []sdk.CounterDelta{{Name: MetricClaimsTotal, Value: 1, Labels: map[string]string{"state": "complete"}}}}
-	fitted, dropped := AttachTelemetry(result, nil, telemetry, 1<<20)
-	if dropped || fitted.Telemetry == nil {
-		t.Fatalf("AttachTelemetry(fits) dropped=%v telemetry=%v, want kept", dropped, fitted.Telemetry)
+	fitted, dropped, err := AttachTelemetry(result, nil, telemetry, 1<<20)
+	if err != nil || dropped || fitted.Telemetry == nil {
+		t.Fatalf("AttachTelemetry(fits) dropped=%v err=%v telemetry=%v, want kept", dropped, err, fitted.Telemetry)
 	}
 	raw, err := json.Marshal(fitted)
 	if err != nil {
 		t.Fatal(err)
 	}
-	over, dropped := AttachTelemetry(result, nil, telemetry, len(raw)-1)
-	if !dropped || over.Telemetry != nil {
-		t.Fatalf("AttachTelemetry(over) dropped=%v telemetry=%v, want dropped", dropped, over.Telemetry)
+	over, dropped, err := AttachTelemetry(result, nil, telemetry, len(raw)-1)
+	if err != nil || !dropped || over.Telemetry != nil {
+		t.Fatalf("AttachTelemetry(over) dropped=%v err=%v telemetry=%v, want dropped without error", dropped, err, over.Telemetry)
 	}
 	if over.State != result.State {
 		t.Fatalf("dropped-telemetry result State = %q, want %q (facts survive)", over.State, result.State)
 	}
 	// Nil telemetry and non-positive limits are no-ops.
-	if got, dropped := AttachTelemetry(result, nil, nil, 10); dropped || got.Telemetry != nil {
-		t.Fatalf("AttachTelemetry(nil) dropped=%v, want false", dropped)
+	if got, dropped, err := AttachTelemetry(result, nil, nil, 10); err != nil || dropped || got.Telemetry != nil {
+		t.Fatalf("AttachTelemetry(nil) dropped=%v err=%v, want false/nil", dropped, err)
 	}
-	if got, dropped := AttachTelemetry(result, nil, telemetry, 0); dropped || got.Telemetry == nil {
-		t.Fatalf("AttachTelemetry(no limit) dropped=%v, want kept", dropped)
+	if got, dropped, err := AttachTelemetry(result, nil, telemetry, 0); err != nil || dropped || got.Telemetry == nil {
+		t.Fatalf("AttachTelemetry(no limit) dropped=%v err=%v, want kept", dropped, err)
 	}
 	// A cursor participates in the encoded size.
 	cursor := &scopecursor.Update{CursorValue: "digest"}
-	if _, dropped := AttachTelemetry(result, cursor, telemetry, 10); !dropped {
-		t.Fatal("AttachTelemetry(tiny limit with cursor) dropped = false, want true")
+	if _, dropped, err := AttachTelemetry(result, cursor, telemetry, 10); err != nil || !dropped {
+		t.Fatalf("AttachTelemetry(tiny limit with cursor) dropped=%v err=%v, want true/nil", dropped, err)
+	}
+	// Marshal error strips telemetry and reports err != nil with dropped=false.
+	badCursor := &scopecursor.Update{CursorValue: "secret-" + strings.Repeat("x", scopecursor.MaxCursorValueBytes+1)}
+	got, dropped, err := AttachTelemetry(result, badCursor, telemetry, 1<<20)
+	if err == nil || dropped || got.Telemetry != nil {
+		t.Fatalf("AttachTelemetry(invalid cursor) dropped=%v err=%v telemetry=%v, want false/err/nil", dropped, err, got.Telemetry)
+	}
+	if strings.Contains(err.Error(), "secret-") {
+		t.Fatalf("marshal error leaks cursor value: %q", err.Error())
+	}
+	retryable := result
+	retryable.State = sdk.ResultRetryable
+	if got, dropped, err := AttachTelemetry(retryable, cursor, telemetry, 1<<20); err == nil || dropped || got.Telemetry != nil {
+		t.Fatalf("AttachTelemetry(retryable+cursor) dropped=%v err=%v telemetry=%v, want false/err/nil", dropped, err, got.Telemetry)
 	}
 }
 

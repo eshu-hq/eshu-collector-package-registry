@@ -379,6 +379,90 @@ func TestBootstrapTelemetryFailureIsRedacted(t *testing.T) {
 	}
 }
 
+// TestLogClaimCompletedBoundsUnknownFailureClass proves logClaimCompleted
+// preserves allowlisted failure classes and collapses any unknown or hostile
+// failure class to "other" without leaking raw text on stderr.
+func TestLogClaimCompletedBoundsUnknownFailureClass(t *testing.T) {
+	t.Parallel()
+
+	const secret = "https://user:secret-token@registry.example/boom"
+	cases := []struct {
+		name  string
+		class string
+		want  string
+	}{
+		{name: "allowlisted", class: collector.FailureInvalidConfig, want: collector.FailureInvalidConfig},
+		{name: "untrusted", class: secret, want: "other"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := parseTelemetryReq(t)
+			var stderr bytes.Buffer
+			tracedCtx, rt, err := bootstrapTelemetry(context.Background(), &stderr, req, claimDeps{disableGlobalProviders: true})
+			if err != nil {
+				t.Fatalf("bootstrapTelemetry() error = %v", err)
+			}
+			defer shutdownRuntime(tracedCtx, rt)
+			outcome := collector.ClaimOutcome{
+				Result: sdk.Result{
+					State:    sdk.ResultTerminal,
+					Statuses: []sdk.Status{{Class: sdk.StatusFailure, FailureClass: tc.class}},
+				},
+			}
+			logClaimCompleted(tracedCtx, rt, outcome)
+			records := canonicalRecords(t, stderr.Bytes())
+			last := records[len(records)-1]
+			if last["failure_class"] != tc.want {
+				t.Fatalf("failure_class = %v, want %q (record=%v)", last["failure_class"], tc.want, last)
+			}
+			if strings.Contains(stderr.String(), "secret-token") || strings.Contains(stderr.String(), "://") {
+				t.Fatalf("stderr leaks untrusted failure class: %q", stderr.String())
+			}
+		})
+	}
+}
+
+// TestCollectAndAttachReportsMarshalErrorSeparatelyFromBudget proves a
+// wire-marshal failure strips telemetry and logs collector.telemetry_marshal_failed
+// rather than misreporting collector.telemetry_dropped_over_budget.
+func TestCollectAndAttachReportsMarshalErrorSeparatelyFromBudget(t *testing.T) {
+	t.Parallel()
+
+	req := parseTelemetryReq(t)
+	var stderr bytes.Buffer
+	tracedCtx, rt, err := bootstrapTelemetry(context.Background(), &stderr, req, claimDeps{disableGlobalProviders: true})
+	if err != nil {
+		t.Fatalf("bootstrapTelemetry() error = %v", err)
+	}
+	defer shutdownRuntime(tracedCtx, rt)
+
+	// Record one metric delta so CollectTelemetry returns non-nil telemetry.
+	handler := collector.Handler{Getenv: getenv, Now: time.Now, Meter: rt.Meter(""), Tracer: rt.Tracer("")}
+	outcome := handler.HandleClaim(tracedCtx, req)
+	// Attach an invalid cursor bound so scopecursor.MarshalResult fails.
+	outcome.Cursor = &scopecursor.Update{CursorValue: strings.Repeat("x", scopecursor.MaxCursorValueBytes+1)}
+	outcome = collectAndAttach(tracedCtx, rt, outcome, req, getenv)
+	if outcome.Result.Telemetry != nil {
+		t.Fatalf("Result.Telemetry = %+v, want nil after marshal failure", outcome.Result.Telemetry)
+	}
+	foundMarshalWarn := false
+	for _, rec := range canonicalRecords(t, stderr.Bytes()) {
+		if rec["event_name"] == "collector.telemetry_dropped_over_budget" {
+			t.Fatalf("marshal error misreported as telemetry_dropped_over_budget: %v", rec)
+		}
+		if rec["event_name"] == "collector.telemetry_marshal_failed" {
+			foundMarshalWarn = true
+			if rec["severity_text"] != "WARN" {
+				t.Errorf("marshal error severity = %v, want WARN", rec["severity_text"])
+			}
+		}
+	}
+	if !foundMarshalWarn {
+		t.Fatalf("missing collector.telemetry_marshal_failed WARN in stderr: %q", stderr.String())
+	}
+}
+
 // parseTelemetryReq parses a telemetry test request against the fake
 // registry shape without serving HTTP (Handler provider is the real HTTP
 // client, so callers serve it against fakeRegistry URLs only via runClaim).

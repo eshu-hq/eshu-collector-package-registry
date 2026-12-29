@@ -110,7 +110,7 @@ func runClaimWithDeps(
 	// One bounded stderr line names the closed cursor decision; it never
 	// carries a cursor value, URL, or credential.
 	if outcome.Decision != "" {
-		scopecursor.LogDecision(stderr, outcome.Decision, outcome.Reason)
+		collector.LogCursorDecision(stderr, outcome.Decision, outcome.Reason)
 	}
 	logClaimCompleted(tracedCtx, rt, outcome)
 	encodeErr := scopecursor.Encode(stdout, outcome.Result, outcome.Cursor)

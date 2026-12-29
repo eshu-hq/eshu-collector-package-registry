@@ -57,9 +57,13 @@ and payload on a clean `complete` scan. A stored cursor is trusted only when
 `full_at` is under 24 hours old (within clock-skew allowance).
 `config_fingerprint` hashes non-secret settings only; credentials never enter
 it. On `410` or `412` to a conditional request, the collector retries once
-without `If-None-Match`. Closed `cursor_decision` tokens are `miss`,
-`unchanged`, `advanced`, `ignored_invalid`, and `backstop_forced`; `held` is
-never emitted.
+without `If-None-Match`. Closed `cursor_decision` tokens are `miss`, `unchanged`, `advanced`,
+`ignored_invalid`, and `backstop_forced`; `held` is never emitted. Each line
+also carries a closed `reason` token (`no_cursor`, `unconfirmed`,
+`guard_mismatch`, `backstop_due`, `clock_skew`, `no_digest`, `digest_match`,
+`digest_changed`, `etag_not_modified`, `partial`, `degraded`, `invalid_update`,
+or an SDK invalid-cursor reason); anything outside the closed vocabulary
+collapses to `other`.
 
 ### Failure classes
 

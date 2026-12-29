@@ -5,6 +5,7 @@ package collector
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -110,8 +111,9 @@ func boundedState(state sdk.ResultState) string { return boundedLabel(string(sta
 // boundedFetchOutcome maps a fetch outcome onto its closed allowlist.
 func boundedFetchOutcome(value string) string { return boundedLabel(value, allowedFetchOutcomes) }
 
-// boundedFailureClass maps a failure class onto its closed allowlist.
-func boundedFailureClass(value string) string { return boundedLabel(value, allowedFailureClasses) }
+// BoundedFailureClass maps a failure class onto this collector's closed
+// allowlist, collapsing any unknown or untrusted value to "other".
+func BoundedFailureClass(value string) string { return boundedLabel(value, allowedFailureClasses) }
 
 // boundedFactKind maps a fact kind onto the manifest's nine kinds.
 func boundedFactKind(value string) string { return boundedLabel(value, allowedFactKinds) }
@@ -231,7 +233,7 @@ func (r *telemetryRecorder) recordClaim(ctx context.Context, obs claimObservatio
 	if obs.failureClass != "" {
 		r.counters[MetricFailuresTotal].Add(ctx, 1, otelmetric.WithAttributes(
 			attribute.String("ecosystem", eco),
-			attribute.String("failure_class", boundedFailureClass(obs.failureClass)),
+			attribute.String("failure_class", BoundedFailureClass(obs.failureClass)),
 		))
 	}
 }
@@ -254,7 +256,7 @@ func finishSpan(span trace.Span, state sdk.ResultState, factCount int, failureCl
 		attribute.Int("fact_count", factCount),
 	)
 	if failureClass != "" {
-		bounded := boundedFailureClass(failureClass)
+		bounded := BoundedFailureClass(failureClass)
 		span.SetAttributes(attribute.String("failure_class", bounded))
 		span.SetStatus(codes.Error, bounded)
 	} else {
@@ -277,23 +279,29 @@ func resultFailureClass(result sdk.Result) string {
 // maxBytes (the claim's MaxResultBytes; this collector has no paged results,
 // so there is no separate MaxPageBytes) against the full wire encoding,
 // cursor included. When attaching pushes the encoding over the cap, the
-// telemetry is dropped so the facts survive within budget; dropped reports
-// that so the caller can emit one bounded canonical WARN. A non-positive
-// maxBytes disables the check.
-func AttachTelemetry(result sdk.Result, cursor *scopecursor.Update, telemetry *sdk.Telemetry, maxBytes int) (sdk.Result, bool) {
+// telemetry is dropped so the facts survive within budget and dropped is true.
+// When marshaling the wire result fails, telemetry is stripped, dropped is
+// false, and a bounded error is returned so the caller can log a distinct
+// marshal failure event instead of misreporting a result-budget drop. A
+// non-positive maxBytes disables the size check.
+func AttachTelemetry(result sdk.Result, cursor *scopecursor.Update, telemetry *sdk.Telemetry, maxBytes int) (sdk.Result, bool, error) {
 	if telemetry == nil {
-		return result, false
+		return result, false, nil
 	}
 	result.Telemetry = telemetry
 	if maxBytes <= 0 {
-		return result, false
+		return result, false, nil
 	}
 	raw, err := scopecursor.MarshalResult(result, cursor)
-	if err != nil || len(raw) > maxBytes {
+	if err != nil {
 		result.Telemetry = nil
-		return result, true
+		return result, false, errors.New("marshal result with telemetry failed")
 	}
-	return result, false
+	if len(raw) > maxBytes {
+		result.Telemetry = nil
+		return result, true, nil
+	}
+	return result, false, nil
 }
 
 // ResultByteLimit resolves the MaxResultBytes a claim's settings enforce.
