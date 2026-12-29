@@ -19,7 +19,7 @@ This repository contains `eshu-collector-package-registry`, a standalone Eshu co
 
 ## Manifest and documentation parity
 
-- Keep `internal/collector/manifest.yaml` (`telemetry.metricsPrefix: eshu_dp_package_registry_`, placeholder artifact digest), `internal/collector/contract.go` (`MetricsPrefix`, `Version`), `docs/reference/facts.md`, and `docs/reference/telemetry.md` synchronized whenever fact kinds, versions, or telemetry contracts change.
+- Keep `internal/collector/manifest.yaml` (`telemetry.metricsPrefix: eshu_dp_package_registry_`, placeholder artifact digest), `internal/collector/contract.go` (`Version`), `internal/collector/telemetry.go` (`MetricsPrefix`), `docs/reference/facts.md`, and `docs/reference/telemetry.md` synchronized whenever fact kinds, versions, or telemetry contracts change.
 - Every non-test Go package must include a `doc.go` package comment.
 
 ## Code quality and verification

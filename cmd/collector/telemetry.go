@@ -93,12 +93,15 @@ func logClaimCompleted(ctx context.Context, rt *sdkotel.CollectorRuntime, outcom
 	rt.Logger.InfoContext(ctx, "collector claim completed", attrs...)
 }
 
-// shutdownRuntime flushes bounded OTLP span export and logs any Shutdown
-// error via rt.Logger.Warn with bounded fields only. Shutdown failure never
-// changes the claim outcome already written to stdout.
-func shutdownRuntime(rt *sdkotel.CollectorRuntime) {
-	if err := rt.Shutdown(context.Background()); err != nil {
-		rt.Logger.WarnContext(context.Background(), "telemetry shutdown failed",
+// shutdownRuntime flushes bounded OTLP span export under
+// context.WithoutCancel(ctx), so a canceled claim context cannot abort the
+// flush, and logs any Shutdown error via rt.Logger.Warn with bounded fields
+// only. Shutdown failure never changes the claim outcome already written to
+// stdout.
+func shutdownRuntime(ctx context.Context, rt *sdkotel.CollectorRuntime) {
+	shutdownCtx := context.WithoutCancel(ctx)
+	if err := rt.Shutdown(shutdownCtx); err != nil {
+		rt.Logger.WarnContext(shutdownCtx, "telemetry shutdown failed",
 			telemetrycontract.EventAttr("collector.telemetry_shutdown_failed"),
 			slog.String(telemetrycontract.LogKeyCollectorKind, collector.CollectorKind),
 		)

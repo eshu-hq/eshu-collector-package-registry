@@ -244,7 +244,7 @@ func TestRunClaimCleanPartialCleanThroughBinary(t *testing.T) {
 		t.Fatalf("claim 2 Cursor=%+v, want unconfirmed sentinel with empty etag/metadata", second.Cursor)
 	}
 	if !strings.Contains(stderr2, `"cursor_decision":"advanced"`) || !strings.Contains(stderr2, `"reason":"other"`) || strings.Contains(stderr2, `"held"`) {
-		t.Fatalf("claim 2 stderr=%q, want advanced/partial and never held", stderr2)
+		t.Fatalf("claim 2 stderr=%q, want advanced/other and never held", stderr2)
 	}
 
 	// Claim 3: clean A returns with the original ETag "left-pad-v1".
@@ -255,7 +255,7 @@ func TestRunClaimCleanPartialCleanThroughBinary(t *testing.T) {
 		t.Fatalf("claim 3 State=%q facts=%d, want complete with %d facts", third.State, len(third.Facts), len(first.Facts))
 	}
 	if !strings.Contains(stderr3, `"cursor_decision":"advanced"`) || !strings.Contains(stderr3, `"reason":"other"`) {
-		t.Fatalf("claim 3 stderr=%q, want advanced/unconfirmed", stderr3)
+		t.Fatalf("claim 3 stderr=%q, want advanced/other", stderr3)
 	}
 	if len(registry.seen) != 3 || registry.seen[0] != "" || registry.seen[1] != `"left-pad-v1"` || registry.seen[2] != "" {
 		t.Fatalf("If-None-Match seen=%q, want none, ETag, then none on claim 3", registry.seen)
@@ -310,7 +310,7 @@ func TestRunClaimDigestMatchSurvivesRealObservationTime(t *testing.T) {
 		t.Fatalf("claim 2 State=%q facts=%d, want unchanged with zero facts (digest moved with observed time?)", second.State, len(second.Facts))
 	}
 	if !strings.Contains(stderr2, `"cursor_decision":"unchanged"`) || !strings.Contains(stderr2, `"reason":"other"`) {
-		t.Fatalf("claim 2 stderr = %q, want unchanged/digest_match", stderr2)
+		t.Fatalf("claim 2 stderr = %q, want unchanged/other", stderr2)
 	}
 	if registry.seen[1] != "" {
 		t.Fatalf("claim 2 sent If-None-Match %q with no stored ETag", registry.seen[1])

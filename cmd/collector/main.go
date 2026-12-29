@@ -114,7 +114,7 @@ func runClaimWithDeps(
 	}
 	logClaimCompleted(tracedCtx, rt, outcome)
 	encodeErr := scopecursor.Encode(stdout, outcome.Result, outcome.Cursor)
-	shutdownRuntime(rt)
+	shutdownRuntime(tracedCtx, rt)
 	if encodeErr != nil {
 		return fmt.Errorf("write result: %w", encodeErr)
 	}

@@ -172,7 +172,14 @@ func (h Handler) fetchDocument(ctx context.Context, cur *claimCursor, target Fet
 	outcome, size := "success", len(document.Body)
 	if err != nil {
 		outcome, size = "error", -1
-		class := boundedFailureClass(classifyFailure(err).Class)
+		rawClass := classifyFailure(err).Class
+		switch {
+		case stoppedAtClaimDeadline(fetchCtx):
+			rawClass = FailureClaimDeadline
+		case isMetadataTooLarge(err):
+			rawClass = failureClassMetadataTooLarge
+		}
+		class := boundedFailureClass(rawClass)
 		span.SetAttributes(attribute.String("failure_class", class))
 		span.SetStatus(codes.Error, class)
 	} else {

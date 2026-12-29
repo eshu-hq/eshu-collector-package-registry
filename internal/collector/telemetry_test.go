@@ -223,6 +223,92 @@ func TestHandlerTelemetryFailureSpanAndMetrics(t *testing.T) {
 	}
 }
 
+// blockingTooLargeProvider waits for its context to end, then reports an
+// oversize document. The deadline case must win over the oversize class.
+type blockingTooLargeProvider struct{}
+
+func (blockingTooLargeProvider) FetchMetadata(ctx context.Context, _ FetchTarget) (MetadataDocument, error) {
+	<-ctx.Done()
+	return MetadataDocument{}, newMetadataTooLargeError(1024)
+}
+
+// TestFetchSpanFailureClassPrecedence proves fetchDocument resolves the span
+// failure class in order: claim deadline beats metadata-too-large beats the
+// generic classifyFailure fallback, and only the bounded class reaches the span.
+func TestFetchSpanFailureClassPrecedence(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		provider MetadataProvider
+		ctx      func() (context.Context, context.CancelFunc)
+		want     string
+	}{
+		{
+			name:     "deadline beats too large",
+			provider: blockingTooLargeProvider{},
+			ctx: func() (context.Context, context.CancelFunc) {
+				return context.WithTimeoutCause(context.Background(), 10*time.Millisecond, errClaimDeadline)
+			},
+			want: FailureClaimDeadline,
+		},
+		{
+			name:     "too large",
+			provider: telemetryProvider{err: newMetadataTooLargeError(1024)},
+			ctx: func() (context.Context, context.CancelFunc) {
+				return context.WithCancel(context.Background())
+			},
+			want: failureClassMetadataTooLarge,
+		},
+		{
+			name:     "generic fallback",
+			provider: telemetryProvider{err: errors.New("boom https://secret.example")},
+			ctx: func() (context.Context, context.CancelFunc) {
+				return context.WithCancel(context.Background())
+			},
+			want: RegistryFailureTerminal,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			recorder := tracetest.NewSpanRecorder()
+			tp := sdktrace.NewTracerProvider()
+			tp.RegisterSpanProcessor(recorder)
+			handler := Handler{Provider: tc.provider, Tracer: tp.Tracer("test")}
+			ctx, cancel := tc.ctx()
+			defer cancel()
+			cur := &claimCursor{ecosystem: "npm"}
+			if _, err := handler.fetchDocument(ctx, cur, FetchTarget{}); err == nil {
+				t.Fatal("fetchDocument() error = nil, want provider failure")
+			}
+			if err := tp.Shutdown(context.Background()); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+			got := ""
+			for _, sp := range recorder.Ended() {
+				if sp.Name() != SpanFetch {
+					continue
+				}
+				if sp.Status().Description != tc.want {
+					t.Errorf("span status = %q, want %q", sp.Status().Description, tc.want)
+				}
+				for _, kv := range sp.Attributes() {
+					if string(kv.Key) == "failure_class" {
+						got = kv.Value.AsString()
+					}
+					if strings.Contains(kv.Value.AsString(), "secret") {
+						t.Errorf("span attribute %s leaks %q", kv.Key, kv.Value.AsString())
+					}
+				}
+			}
+			if got != tc.want {
+				t.Fatalf("fetch span failure_class = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestTelemetryRecorderNilAndErrorMeters proves nil meters disable metrics
 // and failing meters surface an error the Handler tolerates.
 func TestTelemetryRecorderNilAndErrorMeters(t *testing.T) {

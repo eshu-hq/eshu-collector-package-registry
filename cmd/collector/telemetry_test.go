@@ -251,7 +251,7 @@ func TestCollectAndAttachCanceledContext(t *testing.T) {
 	canceledCtx, cancel := context.WithCancel(tracedCtx)
 	cancel()
 	outcome = collectAndAttach(canceledCtx, rt, outcome, req, getenv)
-	shutdownRuntime(rt)
+	shutdownRuntime(canceledCtx, rt)
 	if outcome.Result.Telemetry == nil {
 		t.Fatal("collectAndAttach(canceled) Telemetry = nil, want deltas via WithoutCancel")
 	}
@@ -293,6 +293,9 @@ func TestRunClaimDropsTelemetryOverMaxResultBytes(t *testing.T) {
 		t.Fatalf("second run error = %v stderr=%s", err, err2.String())
 	}
 	wire2 := decodeWireResult(t, out2.Bytes())
+	if wire2.State != sdk.ResultComplete || len(wire2.Facts) != 3 {
+		t.Fatalf("State=%q facts=%d, want complete/3 (facts survive the telemetry drop)", wire2.State, len(wire2.Facts))
+	}
 	if wire2.Telemetry != nil {
 		t.Fatalf("Telemetry kept over budget: %+v", wire2.Telemetry)
 	}
@@ -310,6 +313,69 @@ func TestRunClaimDropsTelemetryOverMaxResultBytes(t *testing.T) {
 	}
 	if !foundWarn {
 		t.Fatalf("no dropped-over-budget WARN in stderr %q", err2.String())
+	}
+}
+
+// TestRunClaimMalformedTraceContextIsRedacted proves a hostile
+// trace_context fails closed at parse time and never echoes its value in
+// the returned error, stdout, or stderr.
+func TestRunClaimMalformedTraceContextIsRedacted(t *testing.T) {
+	t.Parallel()
+
+	const marker = "tracecontextsecretmarker"
+	server := fakeRegistry(t)
+	var stdout, stderr bytes.Buffer
+	err := runClaimWithDeps(context.Background(), nil,
+		strings.NewReader(telemetryRequestJSON(t, server.URL+"/left-pad",
+			&sdk.TraceContext{Traceparent: "00-" + marker + "-00f067aa0ba902b7-01", Tracestate: marker + "=1"}, 0)),
+		&stdout, &stderr, getenv, time.Now,
+		claimDeps{disableGlobalProviders: true})
+	if err == nil {
+		t.Fatal("runClaimWithDeps(malformed trace_context) error = nil, want parse failure")
+	}
+	if err.Error() != "trace_context is invalid" {
+		t.Fatalf("error = %q, want the bounded trace_context message", err.Error())
+	}
+	for name, got := range map[string]string{"stdout": stdout.String(), "stderr": stderr.String()} {
+		if strings.Contains(got, marker) {
+			t.Errorf("%s leaks the malformed trace_context value: %q", name, got)
+		}
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty on parse failure", stdout.String())
+	}
+}
+
+// TestBootstrapTelemetryFailureIsRedacted proves an SDK bootstrap failure
+// (here an operator-supplied OTLP protocol BootstrapCollector rejects)
+// surfaces only as the bounded "bootstrap telemetry failed" error, never
+// echoing the endpoint or protocol value. It cannot run in parallel
+// because it mutates process env via t.Setenv.
+func TestBootstrapTelemetryFailureIsRedacted(t *testing.T) {
+	const endpointMarker = "otlp-endpoint-secret-marker"
+	const protocolMarker = "otlp-protocol-secret-marker"
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://"+endpointMarker+".example:4317")
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", protocolMarker)
+
+	server := fakeRegistry(t)
+	var stdout, stderr bytes.Buffer
+	err := runClaimWithDeps(context.Background(), nil,
+		strings.NewReader(telemetryRequestJSON(t, server.URL+"/left-pad", nil, 0)),
+		&stdout, &stderr, getenv, time.Now,
+		claimDeps{disableGlobalProviders: true})
+	if err == nil {
+		t.Fatal("runClaimWithDeps(bad OTLP protocol) error = nil, want bootstrap failure")
+	}
+	if err.Error() != "bootstrap telemetry failed" {
+		t.Fatalf("error = %q, want the bounded bootstrap message", err.Error())
+	}
+	for name, got := range map[string]string{"error": err.Error(), "stdout": stdout.String(), "stderr": stderr.String()} {
+		if strings.Contains(got, endpointMarker) || strings.Contains(got, protocolMarker) {
+			t.Errorf("%s leaks bootstrap configuration: %q", name, got)
+		}
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty on bootstrap failure", stdout.String())
 	}
 }
 

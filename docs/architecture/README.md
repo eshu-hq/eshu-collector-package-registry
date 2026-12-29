@@ -38,9 +38,10 @@ adapter.
   prior `ETag` and metadata; `retryable` and `terminal` claims never emit
   `"cursor"` and log only their failure line on stderr unless an injected
   cursor was `ignored_invalid`. The repo root holds no Go sources.
-- `internal/scopecursor/` holds the canonical wire helper package for
-  extracting `host_scope_cursor`, validating cursor updates, encoding
-  results, and logging closed stderr cursor decisions.
+- `github.com/eshu-hq/eshu-sdk/collector/scopecursor` is the canonical
+  wire helper package for extracting `host_scope_cursor`, validating
+  cursor updates, encoding results, and logging closed stderr cursor
+  decisions.
 - `internal/collector/manifest.yaml` is embedded into the binary and declares identity,
   the fact list, and the core range. It keeps an all-zero placeholder
   image digest on purpose; the deployed digest is stamped at seed
