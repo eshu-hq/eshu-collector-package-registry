@@ -282,7 +282,7 @@ func TestRunClaimDropsTelemetryOverMaxResultBytes(t *testing.T) {
 	}
 	limit := len(rawNoTelemetry) + 8
 	if limit >= withTelemetry {
-		t.Skipf("telemetry too small to exercise drop: no-telemetry=%d with=%d", len(rawNoTelemetry), withTelemetry)
+		t.Fatalf("telemetry must exceed the facts-only size to exercise the drop: no-telemetry=%d with=%d", len(rawNoTelemetry), withTelemetry)
 	}
 	// The handler's own result budget uses the same limit, so the claim
 	// must still fit without telemetry; it does by construction.
