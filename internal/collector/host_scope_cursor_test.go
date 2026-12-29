@@ -14,7 +14,7 @@ import (
 
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
 
-	"github.com/eshu-hq/eshu-collector-package-registry/internal/scopecursor"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 )
 
 // hostCursorRun drives one claim with the given extra Request.Config keys and
@@ -130,5 +130,54 @@ func TestParseSettingsToleratesHostScopeCursor(t *testing.T) {
 		if _, ok := config[scopecursor.HostConfigKey]; !ok {
 			t.Fatal("ParseSettings mutated the caller's config map")
 		}
+	}
+}
+
+// TestLogCursorDecisionPreservesClosedReasonsAndBoundsUntrusted proves
+// LogCursorDecision retains the collector's closed reason tokens and SDK
+// invalid reasons while collapsing unknown decisions and reasons to "other".
+func TestLogCursorDecisionPreservesClosedReasonsAndBoundsUntrusted(t *testing.T) {
+	t.Parallel()
+
+	// Nil writer is a safe no-op.
+	LogCursorDecision(nil, scopecursor.DecisionMiss, reasonNoCursor)
+
+	preserved := []string{
+		reasonNoCursor, reasonUnconfirmed, reasonGuardMismatch, reasonBackstopDue,
+		reasonClockSkew, reasonNoDigest, reasonDigestMatch, reasonDigestChanged,
+		reasonETagMatch, reasonPartial, reasonDegraded, reasonInvalidUpdate,
+		scopecursor.InvalidReasonNotObject, scopecursor.InvalidReasonDecodeFailed,
+		scopecursor.InvalidReasonBoundsExceeded, scopecursor.InvalidReasonInvalidTime,
+		scopecursor.InvalidReasonInvalidMetadata,
+	}
+	for _, reason := range preserved {
+		var buf bytes.Buffer
+		LogCursorDecision(&buf, scopecursor.DecisionAdvanced, reason)
+		var rec map[string]string
+		if err := json.Unmarshal(buf.Bytes(), &rec); err != nil {
+			t.Fatalf("Unmarshal(%q) error = %v", buf.String(), err)
+		}
+		if rec["event"] != "scope_cursor" || rec["cursor_decision"] != string(scopecursor.DecisionAdvanced) || rec["reason"] != reason {
+			t.Fatalf("LogCursorDecision(advanced, %q) = %v, want exact reason preserved", reason, rec)
+		}
+	}
+
+	var emptyReason bytes.Buffer
+	LogCursorDecision(&emptyReason, scopecursor.DecisionHeld, "")
+	if strings.Contains(emptyReason.String(), `"reason"`) {
+		t.Fatalf("empty reason was not omitted: %q", emptyReason.String())
+	}
+
+	var untrusted bytes.Buffer
+	LogCursorDecision(&untrusted, scopecursor.Decision("https://secret-decision.example"), "secret-reason-value")
+	var rec map[string]string
+	if err := json.Unmarshal(untrusted.Bytes(), &rec); err != nil {
+		t.Fatalf("Unmarshal(%q) error = %v", untrusted.String(), err)
+	}
+	if rec["cursor_decision"] != "other" || rec["reason"] != "other" {
+		t.Fatalf("untrusted LogCursorDecision = %v, want other/other", rec)
+	}
+	if strings.Contains(untrusted.String(), "secret") {
+		t.Fatalf("LogCursorDecision leaked untrusted value: %q", untrusted.String())
 	}
 }

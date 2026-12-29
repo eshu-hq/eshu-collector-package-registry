@@ -10,7 +10,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/eshu-hq/eshu-collector-package-registry/internal/scopecursor"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 )
 
 // ConfigError reports an invalid activation config. Its text names config keys
@@ -206,7 +206,7 @@ func ParseSettings(raw map[string]any, instanceID string, getenv func(string) st
 func stripHostScopeCursor(raw map[string]any, log io.Writer) (map[string]any, string) {
 	_, _, stripped, invalidReason := scopecursor.ExtractFromConfig(raw)
 	if invalidReason != "" {
-		scopecursor.LogDecision(log, scopecursor.DecisionIgnoredInvalid, invalidReason)
+		LogCursorDecision(log, scopecursor.DecisionIgnoredInvalid, invalidReason)
 	}
 	return stripped, invalidReason
 }

@@ -65,6 +65,7 @@ and [configuration](docs/reference/configuration.md#credentials)).
 | [Concepts](docs/concepts/README.md) | What it does, the facts story, identity and grants, and what it never does |
 | [Configuration](docs/reference/configuration.md) | Every setting, credentials, limits, and identity on a switch |
 | [Facts](docs/reference/facts.md) | The fact kinds, schemas, and confidence, mirroring the manifest |
+| [Telemetry](docs/reference/telemetry.md) | `eshu_dp_package_registry_*` metrics in `Result.Telemetry`, spans, canonical `stderr` logs, and W3C propagation |
 | [Guides](docs/guides/README.md) | Seed and enable, operate, troubleshoot, and release |
 | [Diagrams](docs/diagrams/README.md) | Every diagram, each with a text version |
 | [Example config](config.example.yaml) | A full activation with comments, ready to copy |
@@ -82,8 +83,9 @@ and [configuration](docs/reference/configuration.md#credentials)).
   [SDK compatibility](https://github.com/eshu-hq/eshu/blob/main/docs/public/extend/sdk-compatibility.md)
   page the pins come from.
 - [eshu-sdk](https://github.com/eshu-hq/eshu-sdk) holds the SDK modules
-  in `go.mod` here: `collector v0.3.0`, `factschema v0.2.0`,
-  on Go `1.26.12` (full table in [configuration](docs/reference/configuration.md)).
+  in `go.mod` here: `collector v0.5.0`, `factschema v0.2.0`,
+  `otel v0.1.0`, and `runtimecontract v0.5.0`, on Go `1.26.12`
+  (full table in [configuration](docs/reference/configuration.md)).
 - [eshu-deploy](https://github.com/eshu-hq/eshu-deploy) is related
   reading for deployment examples only. It isn't a dependency, and
   nothing in this tree references it outside this list.

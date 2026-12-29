@@ -18,7 +18,7 @@ import (
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
 
 	collector "github.com/eshu-hq/eshu-collector-package-registry/internal/collector"
-	"github.com/eshu-hq/eshu-collector-package-registry/internal/scopecursor"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 )
 
 const packument = `{"name": "left-pad", "versions": {"1.3.0": {"dist": {"tarball": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz"}}}}`
@@ -162,8 +162,8 @@ func TestRunClaimSecondClaimIsNotModified(t *testing.T) {
 	if first.State != sdk.ResultComplete || first.Cursor == nil || first.Cursor.ETag != `"left-pad-v1"` {
 		t.Fatalf("claim 1 State=%q Cursor=%+v, want complete with the registry ETag", first.State, first.Cursor)
 	}
-	if !strings.Contains(stderr1, `"cursor_decision":"miss"`) {
-		t.Fatalf("claim 1 stderr = %q, want a miss decision line", stderr1)
+	if !strings.Contains(stderr1, `"cursor_decision":"miss"`) || !strings.Contains(stderr1, `"reason":"no_cursor"`) {
+		t.Fatalf("claim 1 stderr = %q, want a miss/no_cursor decision line", stderr1)
 	}
 
 	stdout2, stderr2 := runWithCursor(t, metadataURL, hostCursor(t, first.Cursor))
@@ -175,8 +175,8 @@ func TestRunClaimSecondClaimIsNotModified(t *testing.T) {
 		second.Cursor.Metadata[scopecursor.MetaFullAt] != first.Cursor.Metadata[scopecursor.MetaFullAt] {
 		t.Fatalf("claim 2 Cursor = %+v, want claim 1's digest and full_at carried forward", second.Cursor)
 	}
-	if !strings.Contains(stderr2, `"cursor_decision":"unchanged"`) {
-		t.Fatalf("claim 2 stderr = %q, want an unchanged decision line", stderr2)
+	if !strings.Contains(stderr2, `"cursor_decision":"unchanged"`) || !strings.Contains(stderr2, `"reason":"etag_not_modified"`) {
+		t.Fatalf("claim 2 stderr = %q, want an unchanged/etag_not_modified decision line", stderr2)
 	}
 	if registry.seen[0] != "" || registry.seen[1] != `"left-pad-v1"` {
 		t.Fatalf("If-None-Match seen = %q, want none then the stored ETag", registry.seen)

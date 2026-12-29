@@ -10,7 +10,7 @@ import (
 
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
 
-	"github.com/eshu-hq/eshu-collector-package-registry/internal/scopecursor"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 )
 
 // ClaimOutcome is what one claim reports: the SDK result, the optional
@@ -37,6 +37,11 @@ type claimCursor struct {
 	in      cursorInput
 	planned bool
 	plan    cursorPlan
+	// recorder records this claim's telemetry; nil disables metrics.
+	recorder *telemetryRecorder
+	// ecosystem is the claimed target's ecosystem, set by begin for use as
+	// an allowlisted metric/span label.
+	ecosystem string
 	// now is the claim start, the clock for the age cap and the new full_at.
 	now time.Time
 	// sentETag is the If-None-Match value the fetch carried, if any.
@@ -60,16 +65,33 @@ func (h Handler) Handle(ctx context.Context, request Request) sdk.Result {
 // optional cursor update the host persists and the closed stderr cursor
 // decision. A malformed host_scope_cursor fails open to a full collection.
 func (h Handler) HandleClaim(ctx context.Context, request Request) ClaimOutcome {
+	started := h.now()
+	ctx, span := h.startSpan(ctx, SpanObserve)
+	recorder, err := newTelemetryRecorder(h.Meter)
+	if err != nil {
+		// Metrics are best-effort: a broken meter never fails a claim.
+		recorder = nil
+	}
 	state, found, stripped, invalid := scopecursor.ExtractFromConfig(request.Config)
 	request.Config = stripped
-	cur := &claimCursor{in: cursorInput{state: state, found: found, invalidReason: invalid}}
+	cur := &claimCursor{in: cursorInput{state: state, found: found, invalidReason: invalid}, recorder: recorder}
 	result := h.handle(ctx, request, cur)
-	return finishCursor(result, cur)
+	outcome := finishCursor(result, cur)
+	recorder.recordClaim(ctx, claimObservation{
+		ecosystem:    cur.ecosystem,
+		state:        outcome.Result.State,
+		failureClass: resultFailureClass(outcome.Result),
+		facts:        outcome.Result.Facts,
+		latency:      h.now().Sub(started),
+	})
+	finishSpan(span, outcome.Result.State, len(outcome.Result.Facts), resultFailureClass(outcome.Result))
+	return outcome
 }
 
 // begin plans the cursor once the claimed target is known.
 func (c *claimCursor) begin(claim sdk.Claim, settings Settings, target FetchTarget, derived bool, started time.Time) {
 	c.planned = true
+	c.ecosystem = string(target.Base.Ecosystem)
 	c.now = started
 	c.plan = planCursor(c.in, configFingerprint(claim, settings, target, derived), started)
 }

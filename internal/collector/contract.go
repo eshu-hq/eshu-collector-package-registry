@@ -20,6 +20,10 @@ const (
 	// SchemaVersion is the schema version of every emitted package_registry
 	// fact.
 	SchemaVersion = "1.0.0"
+	// Version is the component version. Keep it in sync with
+	// metadata.version in manifest.yaml; BootstrapCollector reports it as
+	// the OTEL service.version.
+	Version = "0.3.0"
 )
 
 // Core package-registry fact kinds. They are core-owned: the host requires a

@@ -17,8 +17,9 @@
 // enabled; without a live grant the host refuses the facts.
 //
 // Boundary: this package imports only the published SDK modules
-// (eshu-sdk/collector, eshu-sdk/factschema), the standard library, and its
-// own internal helpers. It never imports go/internal, another collector
+// (eshu-sdk/collector including its scopecursor package, eshu-sdk/factschema,
+// eshu-sdk/otel, eshu-sdk/runtimecontract), go.opentelemetry.io/otel, the
+// standard library, and its own internal helpers. It never imports go/internal, another collector
 // implementation, or any core Postgres, graph, queue, or lease handle; the
 // import-boundary test enforces this. The host, not this package, validates
 // the result and owns claims and commits.
@@ -40,7 +41,16 @@
 // delegates to Handler.HandleClaim (still evaluating host_scope_cursor) and
 // returns only the SDK result; cmd/collector calls HandleClaim to encode the
 // cursor update and log the stderr decision. See cursor.go for the decision
-// rules and internal/scopecursor for the wire helpers.
+// rules and eshu-sdk/collector/scopecursor for the wire helpers.
+//
+// Telemetry: Handler optionally carries an OTEL Meter and Tracer wired by
+// cmd/collector from eshu-sdk/otel BootstrapCollector. HandleClaim brackets
+// the claim in a package_registry.observe span and the registry fetch in a
+// package_registry.fetch child span, and records eshu_dp_package_registry_*
+// counters and explicitly-bucketed histograms with closed-set labels only.
+// The binary relays the deltas in Result.Telemetry (enforcing MaxResultBytes
+// after attachment) and logs canonically to stderr; see
+// docs/reference/telemetry.md.
 //
 // Credentials are read from environment variables named in the activation
 // config and never enter facts, source URIs, logs, or statuses. URLs are

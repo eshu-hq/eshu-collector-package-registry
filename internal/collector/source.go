@@ -13,6 +13,10 @@ import (
 	"time"
 
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	otelmetric "go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -38,11 +42,17 @@ type Handler struct {
 	Now func() time.Time
 	// Provider fetches metadata documents; nil selects the HTTP provider.
 	Provider MetadataProvider
-	// Log receives one bounded JSON diagnostic line per claim; nil discards
-	// it. The binary points it at stderr, which the extension host's process
-	// runner does not surface (it keeps only a byte count), so the line helps
-	// a local run and a test, not an operator in production.
+	// Log receives one bounded JSON diagnostic line per failed claim; nil
+	// discards it. The binary leaves it nil and logs canonically via
+	// rt.Logger instead, so this helps a directly-constructed Handler in a
+	// local run or a test, not an operator in production.
 	Log io.Writer
+	// Meter records the eshu_dp_package_registry_* instruments relayed in
+	// Result.Telemetry; nil disables metrics.
+	Meter otelmetric.Meter
+	// Tracer brackets claim work in package_registry.observe and
+	// package_registry.fetch spans; nil disables tracing.
+	Tracer trace.Tracer
 }
 
 func (h Handler) now() time.Time {
@@ -116,7 +126,7 @@ func (h Handler) handle(ctx context.Context, request Request, cur *claimCursor) 
 	} else if warning != nil {
 		return h.partialResult(claim, settings, []sdk.Fact{*warning}, 1, started)
 	}
-	document, err := h.provider().FetchMetadata(runCtx, cur.conditional(target))
+	document, err := h.fetchDocument(runCtx, cur, target)
 	if err != nil {
 		if stoppedAtClaimDeadline(runCtx) {
 			// The lease deadline ended the read. Whatever was collected so
@@ -150,6 +160,41 @@ func (h Handler) handle(ctx context.Context, request Request, cur *claimCursor) 
 	}
 	cur.etag = cleanETag(document.ETag)
 	return h.collectDocument(runCtx, claim, settings, target, factCtx, document, started)
+}
+
+// fetchDocument brackets the real provider fetch in a package_registry.fetch
+// span and records the fetch metrics. On error the span carries codes.Error
+// with the allowlisted failure class only, never the raw error or target URL.
+func (h Handler) fetchDocument(ctx context.Context, cur *claimCursor, target FetchTarget) (MetadataDocument, error) {
+	fetchCtx, span := h.startSpan(ctx, SpanFetch)
+	fetchStarted := h.now()
+	document, err := h.provider().FetchMetadata(fetchCtx, cur.conditional(target))
+	outcome, size := "success", len(document.Body)
+	if err != nil {
+		outcome, size = "error", -1
+		rawClass := classifyFailure(err).Class
+		switch {
+		case stoppedAtClaimDeadline(fetchCtx):
+			rawClass = FailureClaimDeadline
+		case isMetadataTooLarge(err):
+			rawClass = failureClassMetadataTooLarge
+		}
+		class := BoundedFailureClass(rawClass)
+		span.SetAttributes(attribute.String("failure_class", class))
+		span.SetStatus(codes.Error, class)
+	} else {
+		if document.NotModified {
+			outcome = "not_modified"
+		}
+		span.SetStatus(codes.Ok, "")
+	}
+	span.SetAttributes(
+		attribute.String("ecosystem", boundedEcosystem(cur.ecosystem)),
+		attribute.String("outcome", outcome),
+	)
+	cur.recorder.recordFetch(fetchCtx, cur.ecosystem, outcome, h.now().Sub(fetchStarted), size)
+	span.End()
+	return document, err
 }
 
 func (h Handler) collectDocument(

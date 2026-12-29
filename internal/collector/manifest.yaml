@@ -74,6 +74,8 @@ spec:
         - 1.0.0
       sourceConfidence:
         - reported
-  # No telemetry section: the collector emits no metrics, so it declares
-  # no component-owned metric prefix. The claim result's failure class is
-  # the operator signal; see docs/guides/README.md.
+  telemetry:
+    # Live eshu_dp_package_registry_* metrics are exported in
+    # Result.Telemetry via eshu-sdk/otel BootstrapCollector. See
+    # docs/reference/telemetry.md.
+    metricsPrefix: eshu_dp_package_registry_

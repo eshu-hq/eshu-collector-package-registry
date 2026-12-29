@@ -144,15 +144,18 @@ func TestManifestDeclaresNineKinds(t *testing.T) {
 	}
 }
 
-// TestManifestDeclaresNoMetricsPrefix guards that the collector emits no
-// metrics (a per-claim process whose stderr the host drops, over an SDK
-// result with no metrics field), so the manifest must not declare a
-// component-owned metric prefix it never emits under.
-func TestManifestDeclaresNoMetricsPrefix(t *testing.T) {
+// TestManifestDeclaresMetricsPrefix guards that the manifest declares the
+// exact prefix every live instrument records under, relayed to the host in
+// Result.Telemetry via BootstrapCollector, and that the manifest version
+// matches the Version constant BootstrapCollector reports.
+func TestManifestDeclaresMetricsPrefix(t *testing.T) {
 	t.Parallel()
 
 	manifest := loadManifest(t)
-	if manifest.Spec.Telemetry.MetricsPrefix != "" {
-		t.Fatalf("metricsPrefix = %q, want no metricsPrefix declaration: the collector emits no metrics", manifest.Spec.Telemetry.MetricsPrefix)
+	if manifest.Spec.Telemetry.MetricsPrefix != MetricsPrefix {
+		t.Fatalf("metricsPrefix = %q, want %q", manifest.Spec.Telemetry.MetricsPrefix, MetricsPrefix)
+	}
+	if manifest.Metadata.Version != Version {
+		t.Fatalf("manifest version = %q, want Version %q", manifest.Metadata.Version, Version)
 	}
 }

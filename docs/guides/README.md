@@ -29,13 +29,13 @@ are not re-keyed.
 ## Operate
 
 The extension host surfaces the claim failure class (`registry_rate_limited`,
-`invalid_config`, `claim_deadline_exceeded`, and so on) on the work item. For
-local runs and tests, the collector writes bounded JSON lines to stderr: one
-failure line when a claim fails (`retryable` or `terminal`), and one
-`scope_cursor` decision line on committed claims (`complete`, `partial`,
-`unchanged`) or when an injected cursor was malformed (`ignored_invalid`). The
-host's process runner drops stderr text. The collector emits no metrics and
-declares no `telemetry.metricsPrefix`.
+`invalid_config`, `claim_deadline_exceeded`, and so on) on the work item and
+replays the `eshu_dp_package_registry_*` metric deltas each result carries in
+`Result.Telemetry` (see [telemetry](../reference/telemetry.md)). For local runs
+and tests, the collector writes canonical JSON log records to stderr via
+`rt.Logger`, plus one `scope_cursor` decision line on committed claims
+(`complete`, `partial`, `unchanged`) or when an injected cursor was malformed
+(`ignored_invalid`). The host's process runner drops stderr text.
 
 ### Host scope cursor
 
@@ -57,9 +57,13 @@ and payload on a clean `complete` scan. A stored cursor is trusted only when
 `full_at` is under 24 hours old (within clock-skew allowance).
 `config_fingerprint` hashes non-secret settings only; credentials never enter
 it. On `410` or `412` to a conditional request, the collector retries once
-without `If-None-Match`. Closed `cursor_decision` tokens are `miss`,
-`unchanged`, `advanced`, `ignored_invalid`, and `backstop_forced`; `held` is
-never emitted.
+without `If-None-Match`. Closed `cursor_decision` tokens are `miss`, `unchanged`, `advanced`,
+`ignored_invalid`, and `backstop_forced`; `held` is never emitted. Each line
+also carries a closed `reason` token (`no_cursor`, `unconfirmed`,
+`guard_mismatch`, `backstop_due`, `clock_skew`, `no_digest`, `digest_match`,
+`digest_changed`, `etag_not_modified`, `partial`, `degraded`, `invalid_update`,
+or an SDK invalid-cursor reason); anything outside the closed vocabulary
+collapses to `other`.
 
 ### Failure classes
 

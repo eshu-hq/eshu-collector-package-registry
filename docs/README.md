@@ -13,6 +13,7 @@ the reference.
 | [Diagrams](diagrams/README.md) | Every diagram in one place, each with a text version |
 | [Configuration](reference/configuration.md) | Every setting, credentials, limits, identity on a switch, and the exact version pins |
 | [Facts](reference/facts.md) | The fact kinds, schemas, and confidence, mirroring the manifest |
+| [Telemetry](reference/telemetry.md) | BootstrapCollector metrics in `Result.Telemetry`, spans, canonical `stderr` logs, and W3C propagation |
 | [Guides](guides/README.md) | Seed and enable, operate, troubleshoot, and release |
 | [Contributing](../CONTRIBUTING.md) | Local setup, `make ci`, and pull-request rules |
 

@@ -180,7 +180,7 @@ func TestFreshnessHintIsStableAndDriftSensitive(t *testing.T) {
 
 // TestParseRequestProtocolVersionUsesSharedCheck pins the protocol gate the
 // shared stdio.RequireProtocol owns: surrounding whitespace is tolerated, and
-// a skewed or missing version is refused with the version named in the error.
+// a skewed or missing version is refused without echoing the untrusted value.
 func TestParseRequestProtocolVersionUsesSharedCheck(t *testing.T) {
 	t.Parallel()
 
@@ -191,11 +191,13 @@ func TestParseRequestProtocolVersionUsesSharedCheck(t *testing.T) {
 	if _, err := ParseRequest(strings.NewReader(encodeTestRequest(t, validRequestClaim(), set(accepted)))); err != nil {
 		t.Fatalf("ParseRequest(padded protocol) error = %v, want accepted", err)
 	}
-	for _, version := range []string{"collector-sdk/v2", ""} {
+	for _, version := range []string{"collector-sdk/v2-secret-canary", ""} {
 		_, err := ParseRequest(strings.NewReader(encodeTestRequest(t, validRequestClaim(), set(version))))
-		want := `protocol_version "` + version + `" is unsupported`
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("ParseRequest(protocol %q) error = %v, want containing %q", version, err, want)
+		if err == nil || !strings.Contains(err.Error(), "protocol_version is unsupported") {
+			t.Errorf("ParseRequest(protocol %q) error = %v, want unsupported", version, err)
+		}
+		if err != nil && version != "" && strings.Contains(err.Error(), version) {
+			t.Errorf("ParseRequest error echoes untrusted protocol_version: %v", err)
 		}
 	}
 }
