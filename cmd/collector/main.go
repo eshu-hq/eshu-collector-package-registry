@@ -15,7 +15,7 @@ import (
 	sdkseed "github.com/eshu-hq/eshu-sdk/collector/seed"
 
 	collector "github.com/eshu-hq/eshu-collector-package-registry/internal/collector"
-	"github.com/eshu-hq/eshu-collector-package-registry/internal/scopecursor"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 )
 
 func main() {
@@ -64,6 +64,25 @@ func runClaim(
 	getenv func(string) string,
 	now func() time.Time,
 ) error {
+	return runClaimWithDeps(ctx, args, stdin, stdout, stderr, getenv, now, claimDeps{})
+}
+
+// runClaimWithDeps serves one claim with live OTEL telemetry: it bootstraps
+// the canonical collector runtime from the parsed request, brackets the
+// handler work in package_registry.observe/.fetch spans (inside Handler),
+// relays eshu_dp_package_registry_* deltas in Result.Telemetry within
+// MaxResultBytes, logs canonically to stderr via rt.Logger, and keeps
+// stdout a single pure JSON collector result (plus the additive cursor).
+func runClaimWithDeps(
+	ctx context.Context,
+	args []string,
+	stdin io.Reader,
+	stdout io.Writer,
+	stderr io.Writer,
+	getenv func(string) string,
+	now func() time.Time,
+	deps claimDeps,
+) error {
 	flags := flag.NewFlagSet("collector", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	// --sdk-stdio is the documented process-adapter argument. Serving one
@@ -79,15 +98,25 @@ func runClaim(
 	if err != nil {
 		return err
 	}
-	handler := collector.Handler{Getenv: getenv, Now: now, Log: stderr}
-	outcome := handler.HandleClaim(ctx, request)
+	tracedCtx, rt, err := bootstrapTelemetry(ctx, stderr, request, deps)
+	if err != nil {
+		// Never echo bootstrap error text: it can carry an operator
+		// endpoint or other untrusted configuration value.
+		return errors.New("bootstrap telemetry failed")
+	}
+	handler := collector.Handler{Getenv: getenv, Now: now, Meter: rt.Meter(""), Tracer: rt.Tracer("")}
+	outcome := handler.HandleClaim(tracedCtx, request)
+	outcome = collectAndAttach(tracedCtx, rt, outcome, request, getenv)
 	// One bounded stderr line names the closed cursor decision; it never
 	// carries a cursor value, URL, or credential.
 	if outcome.Decision != "" {
 		scopecursor.LogDecision(stderr, outcome.Decision, outcome.Reason)
 	}
-	if err := scopecursor.Encode(stdout, outcome.Result, outcome.Cursor); err != nil {
-		return fmt.Errorf("write result: %w", err)
+	logClaimCompleted(tracedCtx, rt, outcome)
+	encodeErr := scopecursor.Encode(stdout, outcome.Result, outcome.Cursor)
+	shutdownRuntime(rt)
+	if encodeErr != nil {
+		return fmt.Errorf("write result: %w", encodeErr)
 	}
 	return nil
 }

@@ -10,7 +10,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/eshu-hq/eshu-collector-package-registry/internal/scopecursor"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 )
 
 // ConfigError reports an invalid activation config. Its text names config keys

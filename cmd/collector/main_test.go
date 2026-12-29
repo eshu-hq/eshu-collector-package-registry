@@ -17,8 +17,8 @@ import (
 	"time"
 
 	collector "github.com/eshu-hq/eshu-collector-package-registry/internal/collector"
-	"github.com/eshu-hq/eshu-collector-package-registry/internal/scopecursor"
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 )
 
 func claim() sdk.Claim {

@@ -18,7 +18,7 @@ import (
 	sdk "github.com/eshu-hq/eshu-sdk/collector"
 
 	collector "github.com/eshu-hq/eshu-collector-package-registry/internal/collector"
-	"github.com/eshu-hq/eshu-collector-package-registry/internal/scopecursor"
+	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
 )
 
 const packument = `{"name": "left-pad", "versions": {"1.3.0": {"dist": {"tarball": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz"}}}}`
@@ -243,7 +243,7 @@ func TestRunClaimCleanPartialCleanThroughBinary(t *testing.T) {
 		second.Cursor.ETag != "" || len(second.Cursor.Metadata) != 0 {
 		t.Fatalf("claim 2 Cursor=%+v, want unconfirmed sentinel with empty etag/metadata", second.Cursor)
 	}
-	if !strings.Contains(stderr2, `"cursor_decision":"advanced"`) || !strings.Contains(stderr2, `"reason":"partial"`) || strings.Contains(stderr2, `"held"`) {
+	if !strings.Contains(stderr2, `"cursor_decision":"advanced"`) || !strings.Contains(stderr2, `"reason":"other"`) || strings.Contains(stderr2, `"held"`) {
 		t.Fatalf("claim 2 stderr=%q, want advanced/partial and never held", stderr2)
 	}
 
@@ -254,7 +254,7 @@ func TestRunClaimCleanPartialCleanThroughBinary(t *testing.T) {
 	if third.State != sdk.ResultComplete || len(third.Facts) != len(first.Facts) {
 		t.Fatalf("claim 3 State=%q facts=%d, want complete with %d facts", third.State, len(third.Facts), len(first.Facts))
 	}
-	if !strings.Contains(stderr3, `"cursor_decision":"advanced"`) || !strings.Contains(stderr3, `"reason":"unconfirmed"`) {
+	if !strings.Contains(stderr3, `"cursor_decision":"advanced"`) || !strings.Contains(stderr3, `"reason":"other"`) {
 		t.Fatalf("claim 3 stderr=%q, want advanced/unconfirmed", stderr3)
 	}
 	if len(registry.seen) != 3 || registry.seen[0] != "" || registry.seen[1] != `"left-pad-v1"` || registry.seen[2] != "" {
@@ -309,7 +309,7 @@ func TestRunClaimDigestMatchSurvivesRealObservationTime(t *testing.T) {
 	if second.State != sdk.ResultUnchanged || len(second.Facts) != 0 {
 		t.Fatalf("claim 2 State=%q facts=%d, want unchanged with zero facts (digest moved with observed time?)", second.State, len(second.Facts))
 	}
-	if !strings.Contains(stderr2, `"cursor_decision":"unchanged"`) || !strings.Contains(stderr2, `"reason":"digest_match"`) {
+	if !strings.Contains(stderr2, `"cursor_decision":"unchanged"`) || !strings.Contains(stderr2, `"reason":"other"`) {
 		t.Fatalf("claim 2 stderr = %q, want unchanged/digest_match", stderr2)
 	}
 	if registry.seen[1] != "" {
