@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/eshu-hq/eshu-sdk/collector/urlredact"
 )
 
 const (
@@ -394,7 +396,7 @@ func safeSourceURI(raw string) string {
 	if err != nil || parsed.Scheme == "" {
 		return ""
 	}
-	if parsed.Host == "" && carriesUserinfo(trimmed) {
+	if parsed.Host == "" && urlredact.CarriesUserinfo(trimmed) {
 		// Not hierarchical, so User can be nil with a credential in plain
 		// sight (`svc:SECRET@host/x` keeps it in Opaque, which String()
 		// round-trips verbatim). A purl's "@" sits after the first "/", so
