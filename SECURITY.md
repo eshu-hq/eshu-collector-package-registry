@@ -1,0 +1,35 @@
+# Security Policy
+
+## Supported Versions
+
+Security fixes target the latest release only.
+
+| Version | Supported |
+| ------- | --------- |
+| Latest  | Yes       |
+| Older   | No        |
+
+## Reporting a Vulnerability
+
+Do not open a public GitHub issue for security problems.
+
+Report privately through GitHub Private Vulnerability Reporting:
+
+- For `eshu-hq/eshu-collector-package-registry`, use
+  [Private Vulnerability Reporting for `eshu-hq/eshu-collector-package-registry`](https://github.com/eshu-hq/eshu-collector-package-registry/security/advisories/new).
+- If private reporting is not enabled for this repository, use
+  [Private Vulnerability Reporting for `eshu-hq/eshu`](https://github.com/eshu-hq/eshu/security/advisories/new)
+  and name `eshu-hq/eshu-collector-package-registry` as the affected
+  repository.
+
+Include the impact, reproduction steps, affected components, and any
+suggested mitigation.
+
+We aim to acknowledge reports promptly and coordinate disclosure after a
+fix is available.
+
+## Disclosure Guidelines
+
+- Do not publicly disclose an issue before a fix is released.
+- Avoid testing in ways that could harm users, systems, or data.
+- Report in good faith with enough detail to reproduce the issue.

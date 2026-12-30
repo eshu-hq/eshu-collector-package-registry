@@ -17,8 +17,9 @@
 // enabled; without a live grant the host refuses the facts.
 //
 // Boundary: this package imports only the published SDK modules
-// (eshu-sdk/collector including its scopecursor package, eshu-sdk/factschema,
-// eshu-sdk/otel, eshu-sdk/runtimecontract), go.opentelemetry.io/otel, the
+// (eshu-sdk/collector including its scopecursor and urlredact packages,
+// eshu-sdk/factschema, eshu-sdk/otel, eshu-sdk/runtimecontract),
+// go.opentelemetry.io/otel, the
 // standard library, and its own internal helpers. It never imports go/internal, another collector
 // implementation, or any core Postgres, graph, queue, or lease handle; the
 // import-boundary test enforces this. The host, not this package, validates
@@ -54,7 +55,7 @@
 //
 // Credentials are read from environment variables named in the activation
 // config and never enter facts, source URIs, logs, or statuses. URLs are
-// sanitized fail-closed before emission: userinfo is dropped, sensitive query
-// keys are stripped, and a value that cannot be taken apart is replaced rather
-// than passed through.
+// sanitized fail-closed before emission through eshu-sdk/collector/urlredact:
+// userinfo and fragments are dropped, sensitive query keys are stripped, and
+// a value that cannot be taken apart is replaced rather than passed through.
 package collector
