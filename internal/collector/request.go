@@ -60,7 +60,7 @@ func ParseRequest(r io.Reader) (Request, error) {
 	decoder.DisallowUnknownFields()
 	var request Request
 	if err := decoder.Decode(&request); err != nil {
-		return Request{}, fmt.Errorf("decode request: %s", decodeReason(err))
+		return Request{}, fmt.Errorf("decode request: %s", stdio.DecodeReason(err))
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
@@ -115,16 +115,4 @@ func validateRequestClaim(claim sdk.Claim) error {
 		return errors.New("claim.deadline is required")
 	}
 	return nil
-}
-
-func decodeReason(err error) string {
-	var syntax *json.SyntaxError
-	if errors.As(err, &syntax) {
-		return "malformed JSON"
-	}
-	var unmarshalType *json.UnmarshalTypeError
-	if errors.As(err, &unmarshalType) {
-		return fmt.Sprintf("invalid type for field %q", unmarshalType.Field)
-	}
-	return "invalid request document"
 }
