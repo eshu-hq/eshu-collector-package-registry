@@ -110,6 +110,49 @@ func TestPackageArtifactFactNeverPersistsOpaqueCredential(t *testing.T) {
 	}
 }
 
+// TestDecodeErrorsNeverEchoFieldOrMapKeyCanary proves both decode entry
+// points classify failures to fixed reason strings. An unknown-field canary
+// and a mistyped field (the UnmarshalTypeError.Field channel that also
+// carries map keys) never appear in the returned error: the reason is
+// exactly the shared fail-closed string.
+func TestDecodeErrorsNeverEchoFieldOrMapKeyCanary(t *testing.T) {
+	t.Parallel()
+
+	const canary = "SECRET-ATTACKER"
+
+	unknownRequest := encodeTestRequest(t, validRequestClaim(), func(m map[string]any) {
+		m[canary] = true
+	})
+	if _, err := ParseRequest(strings.NewReader(unknownRequest)); err == nil {
+		t.Fatal("ParseRequest(unknown field) error = nil, want rejection")
+	} else if got := err.Error(); got != "decode request: unknown field" {
+		t.Fatalf("ParseRequest() error = %q, want the fixed unknown-field reason without the canary", got)
+	}
+
+	mistypedRequest := encodeTestRequest(t, validRequestClaim(), func(m map[string]any) {
+		m["protocol_version"] = 123
+	})
+	if _, err := ParseRequest(strings.NewReader(mistypedRequest)); err == nil {
+		t.Fatal("ParseRequest(wrong type) error = nil, want rejection")
+	} else if got := err.Error(); got != "decode request: field has the wrong type" {
+		t.Fatalf("ParseRequest() error = %q, want the fixed type reason without the field name", got)
+	}
+
+	cfg := validTargetConfig()
+	cfg[canary] = true
+	if _, err := ParseSettings(map[string]any{"targets": []any{cfg}}, "collector-1", func(string) string { return "" }); err == nil {
+		t.Fatal("ParseSettings(unknown field) error = nil, want rejection")
+	} else if got := err.Error(); got != "decode package registry collector config: unknown field" {
+		t.Fatalf("ParseSettings() error = %q, want the fixed unknown-field reason without the canary", got)
+	}
+
+	if _, err := ParseSettings(map[string]any{"targets": "nope"}, "collector-1", func(string) string { return "" }); err == nil {
+		t.Fatal("ParseSettings(wrong type) error = nil, want rejection")
+	} else if got := err.Error(); got != "decode package registry collector config: field has the wrong type" {
+		t.Fatalf("ParseSettings() error = %q, want the fixed type reason without the field name", got)
+	}
+}
+
 // TestCollectorErrorsNeverCarryCredentials pins the leak probe the credential
 // matrix requires: fetch failures and config rejections name classes and
 // keys, never hosts, URLs, or resolved secrets.

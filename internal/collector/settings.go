@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/eshu-hq/eshu-sdk/collector/scopecursor"
+	"github.com/eshu-hq/eshu-sdk/collector/stdio"
 )
 
 // ConfigError reports an invalid activation config. Its text names config keys
@@ -123,7 +124,7 @@ func ParseSettings(raw map[string]any, instanceID string, getenv func(string) st
 	decoder := json.NewDecoder(bytes.NewReader(encoded))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&cfg); err != nil {
-		return Settings{}, configErrorf("decode package registry collector config: %s", decodeReason(err))
+		return Settings{}, configErrorf("decode package registry collector config: %s", stdio.DecodeReason(err))
 	}
 	limits, err := resolveLimitsConfig(cfg.Limits)
 	if err != nil {

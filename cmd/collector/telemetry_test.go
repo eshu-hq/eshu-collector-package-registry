@@ -264,13 +264,18 @@ func TestRunClaimDropsTelemetryOverMaxResultBytes(t *testing.T) {
 	t.Parallel()
 
 	server := fakeRegistry(t)
+	// Fixed clock: RFC3339Nano strips trailing fractional-second zeros, so
+	// live time.Now values serialize timestamp fields at varying lengths
+	// across runs. A deterministic clock keeps calibration and bounded runs
+	// byte-identical in timestamp length.
+	fixedNow := func() time.Time { return time.Date(2026, 12, 30, 0, 0, 0, 123456789, time.UTC) }
 	// First measure the facts-only result size, then set a limit between it
 	// and the with-telemetry size by using a limit the handler admits but
 	// telemetry exceeds: run once uncapped to learn sizes.
 	var out1, err1 bytes.Buffer
 	if err := runClaimWithDeps(context.Background(), nil,
 		strings.NewReader(telemetryRequestJSON(t, server.URL+"/left-pad", nil, 0)),
-		&out1, &err1, getenv, time.Now, claimDeps{disableGlobalProviders: true}); err != nil {
+		&out1, &err1, getenv, fixedNow, claimDeps{disableGlobalProviders: true}); err != nil {
 		t.Fatalf("first run error = %v", err)
 	}
 	wire1 := decodeWireResult(t, out1.Bytes())
@@ -289,7 +294,7 @@ func TestRunClaimDropsTelemetryOverMaxResultBytes(t *testing.T) {
 	var out2, err2 bytes.Buffer
 	if err := runClaimWithDeps(context.Background(), nil,
 		strings.NewReader(telemetryRequestJSON(t, server.URL+"/left-pad", nil, limit)),
-		&out2, &err2, getenv, time.Now, claimDeps{disableGlobalProviders: true}); err != nil {
+		&out2, &err2, getenv, fixedNow, claimDeps{disableGlobalProviders: true}); err != nil {
 		t.Fatalf("second run error = %v stderr=%s", err, err2.String())
 	}
 	wire2 := decodeWireResult(t, out2.Bytes())
