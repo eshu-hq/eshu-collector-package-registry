@@ -83,9 +83,10 @@ and [configuration](docs/reference/configuration.md#credentials)).
   [SDK compatibility](https://github.com/eshu-hq/eshu/blob/main/docs/public/extend/sdk-compatibility.md)
   page the pins come from.
 - [eshu-sdk](https://github.com/eshu-hq/eshu-sdk) holds the SDK modules
-  in `go.mod` here: `collector v0.6.0`, `factschema v0.2.0`,
-  `otel v0.1.0`, and `runtimecontract v0.5.0`, on Go `1.26.12`
-  (full table in [configuration](docs/reference/configuration.md)).
+  in `go.mod` here: `collector v0.6.1-0.20261231031356-9fb3a9305f32`,
+  `factschema v0.4.0`, `otel v0.1.0`, and `runtimecontract v0.5.0`, on
+  Go `1.26.12` (full table in
+  [configuration](docs/reference/configuration.md)).
 - [eshu-deploy](https://github.com/eshu-hq/eshu-deploy) is related
   reading for deployment examples only. It isn't a dependency, and
   nothing in this tree references it outside this list.
@@ -95,7 +96,13 @@ and [configuration](docs/reference/configuration.md#credentials)).
 ## Development
 
 `make ci` is the whole local check: vet, lint, format, tidy, the
-500-line cap, build, tests, and the race suite, same as CI.
+500-line cap, build, tests (including the offline producer-fixture
+conformance test `TestProducerFixtureConformance`), and the race suite,
+same as CI. To run the conformance check on its own:
+
+```bash
+go test ./... -run TestProducerFixtureConformance -count=1
+```
 
 ## Contributing, security, and license
 

@@ -1,0 +1,360 @@
+{
+  "claim": {
+    "attempt": 1,
+    "collector_kind": "package_registry",
+    "component_id": "dev.eshu.collector.package_registry",
+    "config_handle": "component-config:package-registry",
+    "deadline": "2026-01-15T12:05:00Z",
+    "fencing_token": "fence-1",
+    "generation_id": "canonical-generation-49fe5d77425869f5",
+    "instance_id": "package-registry-conformance-1",
+    "scope": {
+      "id": "pypi://registry.example.test/pypi-local/example-pkg",
+      "kind": "package_registry"
+    },
+    "source_run_id": "run-conformance-1",
+    "source_system": "package_registry",
+    "work_item_id": "work-conformance-1"
+  },
+  "facts": [
+    {
+      "kind": "package_registry.package",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "bom_ref": "pkg:pypi/example-pkg",
+        "classifier": "",
+        "collector_instance_id": "package-registry-conformance-1",
+        "correlation_anchors": [
+          "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+          "pkg:pypi/example-pkg"
+        ],
+        "ecosystem": "pypi",
+        "licenses": [
+          "MIT"
+        ],
+        "namespace": "",
+        "normalized_name": "example-pkg",
+        "package_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+        "package_manager": "pypi",
+        "purl": "pkg:pypi/example-pkg",
+        "raw_name": "example-pkg",
+        "registry": "registry.example.test/artifactory/pypi-local",
+        "source_path": "",
+        "source_specific_id": "",
+        "visibility": "private"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "b95f17dbaebc39701b27646bc37bab94c839da3b14d345bbc5c763e61ebf2f94",
+        "generation_id": "canonical-generation-49fe5d77425869f5",
+        "record_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+        "scope_id": "pypi://registry.example.test/pypi-local/example-pkg",
+        "source_system": "package_registry",
+        "uri": "https://registry.example.test/artifactory/api/pypi/pypi-local/example-pkg/json"
+      },
+      "stable_key": "b95f17dbaebc39701b27646bc37bab94c839da3b14d345bbc5c763e61ebf2f94"
+    },
+    {
+      "kind": "package_registry.package_artifact",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "artifact_key": "example_pkg-1.1.0.tar.gz",
+        "artifact_path": "example_pkg-1.1.0.tar.gz",
+        "artifact_type": "sdist",
+        "artifact_url": "https://registry.example.test/artifactory/pypi-local/example-pkg/example_pkg-1.1.0.tar.gz",
+        "collector_instance_id": "package-registry-conformance-1",
+        "correlation_anchors": [
+          "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+          "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.1.0",
+          "example_pkg-1.1.0.tar.gz"
+        ],
+        "ecosystem": "pypi",
+        "hashes": {
+          "sha256": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+        },
+        "package_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+        "registry": "registry.example.test/artifactory/pypi-local",
+        "size_bytes": 9876,
+        "version": "1.1.0",
+        "version_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.1.0"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "41567c0d3edbe913f2ca4f4cafa3efb4a06bd530a340aa0ad3141aa1c059ae69",
+        "generation_id": "canonical-generation-49fe5d77425869f5",
+        "record_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.1.0#example_pkg-1.1.0.tar.gz",
+        "scope_id": "pypi://registry.example.test/pypi-local/example-pkg",
+        "source_system": "package_registry",
+        "uri": "https://registry.example.test/artifactory/api/pypi/pypi-local/example-pkg/json"
+      },
+      "stable_key": "41567c0d3edbe913f2ca4f4cafa3efb4a06bd530a340aa0ad3141aa1c059ae69"
+    },
+    {
+      "kind": "package_registry.package_artifact",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "artifact_key": "example_pkg-1.2.0-py3-none-any.whl",
+        "artifact_path": "example_pkg-1.2.0-py3-none-any.whl",
+        "artifact_type": "bdist_wheel",
+        "artifact_url": "https://registry.example.test/artifactory/pypi-local/example-pkg/example_pkg-1.2.0-py3-none-any.whl",
+        "collector_instance_id": "package-registry-conformance-1",
+        "correlation_anchors": [
+          "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+          "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.2.0",
+          "example_pkg-1.2.0-py3-none-any.whl"
+        ],
+        "ecosystem": "pypi",
+        "hashes": {
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "package_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+        "registry": "registry.example.test/artifactory/pypi-local",
+        "size_bytes": 12345,
+        "version": "1.2.0",
+        "version_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.2.0"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "4e0013a03e7178fa587c5d8d043bd38dfac31e9658f8995f93a35e5f5f730be9",
+        "generation_id": "canonical-generation-49fe5d77425869f5",
+        "record_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.2.0#example_pkg-1.2.0-py3-none-any.whl",
+        "scope_id": "pypi://registry.example.test/pypi-local/example-pkg",
+        "source_system": "package_registry",
+        "uri": "https://registry.example.test/artifactory/api/pypi/pypi-local/example-pkg/json"
+      },
+      "stable_key": "4e0013a03e7178fa587c5d8d043bd38dfac31e9658f8995f93a35e5f5f730be9"
+    },
+    {
+      "kind": "package_registry.package_dependency",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "collector_instance_id": "package-registry-conformance-1",
+        "correlation_anchors": [
+          "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+          "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.2.0",
+          "pkg:pypi/example-pkg@1.2.0",
+          "pypi://registry.example.test/artifactory/pypi-local/requests",
+          "pkg:pypi/requests"
+        ],
+        "dependency_bom_ref": "pkg:pypi/requests",
+        "dependency_ecosystem": "pypi",
+        "dependency_manager": "pypi",
+        "dependency_normalized": "requests",
+        "dependency_package_id": "pypi://registry.example.test/artifactory/pypi-local/requests",
+        "dependency_purl": "pkg:pypi/requests",
+        "dependency_range": ">=2.31.0,<3.0",
+        "dependency_registry": "registry.example.test/artifactory/pypi-local",
+        "dependency_type": "runtime",
+        "ecosystem": "pypi",
+        "excluded": false,
+        "optional": false,
+        "package_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+        "registry": "registry.example.test/artifactory/pypi-local",
+        "version": "1.2.0",
+        "version_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.2.0"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "36d4962dc22247be0ae97c040428479503c5ad815ec3c1911cfcfbeffa311887",
+        "generation_id": "canonical-generation-49fe5d77425869f5",
+        "record_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.2.0->pypi://registry.example.test/artifactory/pypi-local/requests",
+        "scope_id": "pypi://registry.example.test/pypi-local/example-pkg",
+        "source_system": "package_registry",
+        "uri": "https://registry.example.test/artifactory/api/pypi/pypi-local/example-pkg/json"
+      },
+      "stable_key": "36d4962dc22247be0ae97c040428479503c5ad815ec3c1911cfcfbeffa311887"
+    },
+    {
+      "kind": "package_registry.package_version",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "artifact_urls": [
+          "https://registry.example.test/artifactory/pypi-local/example-pkg/example_pkg-1.2.0-py3-none-any.whl"
+        ],
+        "bom_ref": "pkg:pypi/example-pkg@1.2.0",
+        "collector_instance_id": "package-registry-conformance-1",
+        "correlation_anchors": [
+          "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+          "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.2.0",
+          "pkg:pypi/example-pkg@1.2.0"
+        ],
+        "ecosystem": "pypi",
+        "is_deprecated": false,
+        "is_retracted": false,
+        "is_unlisted": false,
+        "is_yanked": false,
+        "licenses": [
+          "MIT"
+        ],
+        "package_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+        "package_manager": "pypi",
+        "published_at": "2026-01-10T08:00:00Z",
+        "purl": "pkg:pypi/example-pkg@1.2.0",
+        "registry": "registry.example.test/artifactory/pypi-local",
+        "version": "1.2.0",
+        "version_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.2.0"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "0b163af0491846b75d7087c00032d54c0559b76791d9a356ca245d4ec3dcc3f9",
+        "generation_id": "canonical-generation-49fe5d77425869f5",
+        "record_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.2.0",
+        "scope_id": "pypi://registry.example.test/pypi-local/example-pkg",
+        "source_system": "package_registry",
+        "uri": "https://registry.example.test/artifactory/api/pypi/pypi-local/example-pkg/json"
+      },
+      "stable_key": "0b163af0491846b75d7087c00032d54c0559b76791d9a356ca245d4ec3dcc3f9"
+    },
+    {
+      "kind": "package_registry.package_version",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "artifact_urls": [
+          "https://registry.example.test/artifactory/pypi-local/example-pkg/example_pkg-1.1.0.tar.gz"
+        ],
+        "bom_ref": "pkg:pypi/example-pkg@1.1.0",
+        "collector_instance_id": "package-registry-conformance-1",
+        "correlation_anchors": [
+          "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+          "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.1.0",
+          "pkg:pypi/example-pkg@1.1.0"
+        ],
+        "ecosystem": "pypi",
+        "is_deprecated": false,
+        "is_retracted": false,
+        "is_unlisted": false,
+        "is_yanked": false,
+        "package_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+        "package_manager": "pypi",
+        "published_at": "2025-12-01T08:00:00Z",
+        "purl": "pkg:pypi/example-pkg@1.1.0",
+        "registry": "registry.example.test/artifactory/pypi-local",
+        "version": "1.1.0",
+        "version_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.1.0"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "4757878873ce10e0f1fa95852098af4735f872418f5f943f636ae0f7e76abd90",
+        "generation_id": "canonical-generation-49fe5d77425869f5",
+        "record_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.1.0",
+        "scope_id": "pypi://registry.example.test/pypi-local/example-pkg",
+        "source_system": "package_registry",
+        "uri": "https://registry.example.test/artifactory/api/pypi/pypi-local/example-pkg/json"
+      },
+      "stable_key": "4757878873ce10e0f1fa95852098af4735f872418f5f943f636ae0f7e76abd90"
+    },
+    {
+      "kind": "package_registry.repository_hosting",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "collector_instance_id": "package-registry-conformance-1",
+        "correlation_anchors": [
+          "jfrog://registry.example.test/artifactory/pypi-local/pypi-local",
+          "pypi-upstream",
+          "https://upstream.example.test/simple"
+        ],
+        "ecosystem": "pypi",
+        "provider": "jfrog",
+        "registry": "registry.example.test/artifactory/pypi-local",
+        "repository": "pypi-local",
+        "repository_type": "local",
+        "upstream_id": "pypi-upstream",
+        "upstream_url": "https://upstream.example.test/simple"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "19c27c3ee9d589bdba7fa2ceabd272a68ff9bd86390821c4e0da10569756ab49",
+        "generation_id": "canonical-generation-49fe5d77425869f5",
+        "record_id": "jfrog://registry.example.test/artifactory/pypi-local/pypi-local",
+        "scope_id": "pypi://registry.example.test/pypi-local/example-pkg",
+        "source_system": "package_registry",
+        "uri": "https://registry.example.test/artifactory/api/pypi/pypi-local/example-pkg/json"
+      },
+      "stable_key": "19c27c3ee9d589bdba7fa2ceabd272a68ff9bd86390821c4e0da10569756ab49"
+    },
+    {
+      "kind": "package_registry.source_hint",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "collector_instance_id": "package-registry-conformance-1",
+        "confidence_reason": "pypi-project-url:source",
+        "correlation_anchors": [
+          "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+          "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.2.0",
+          "https://git.example.test/acme/example-pkg"
+        ],
+        "ecosystem": "pypi",
+        "hint_kind": "repository",
+        "normalized_url": "https://git.example.test/acme/example-pkg",
+        "package_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+        "raw_url": "https://git.example.test/acme/example-pkg",
+        "registry": "registry.example.test/artifactory/pypi-local",
+        "version": "1.2.0",
+        "version_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg@1.2.0"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "06a7e5ee166cf7c5a0924a3bbf503b460edb7329e825038cd16483585cff7ca9",
+        "generation_id": "canonical-generation-49fe5d77425869f5",
+        "record_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg#repository#https://git.example.test/acme/example-pkg",
+        "scope_id": "pypi://registry.example.test/pypi-local/example-pkg",
+        "source_system": "package_registry",
+        "uri": "https://registry.example.test/artifactory/api/pypi/pypi-local/example-pkg/json"
+      },
+      "stable_key": "06a7e5ee166cf7c5a0924a3bbf503b460edb7329e825038cd16483585cff7ca9"
+    },
+    {
+      "kind": "package_registry.vulnerability_hint",
+      "observed_at": "2000-01-01T00:00:00Z",
+      "payload": {
+        "advisory_id": "GHSA-0000-0000-0001",
+        "advisory_source": "osv",
+        "collector_instance_id": "package-registry-conformance-1",
+        "correlation_anchors": [
+          "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+          "GHSA-0000-0000-0001",
+          "CVE-2025-00001"
+        ],
+        "ecosystem": "pypi",
+        "fixed_version": "1.2.0",
+        "package_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg",
+        "registry": "registry.example.test/artifactory/pypi-local",
+        "summary": "Example advisory summary",
+        "url": "https://advisories.example.test/GHSA-0000-0000-0001",
+        "vulnerability_id": "CVE-2025-00001"
+      },
+      "schema_version": "1.0.0",
+      "source_confidence": "reported",
+      "source_ref": {
+        "fact_key": "83dbab3abb1b19a5dcc13ef10d009a198f373ee0f2661b526c681e78ff61e0f8",
+        "generation_id": "canonical-generation-49fe5d77425869f5",
+        "record_id": "pypi://registry.example.test/artifactory/pypi-local/example-pkg#GHSA-0000-0000-0001",
+        "scope_id": "pypi://registry.example.test/pypi-local/example-pkg",
+        "source_system": "package_registry",
+        "uri": "https://registry.example.test/artifactory/api/pypi/pypi-local/example-pkg/json"
+      },
+      "stable_key": "83dbab3abb1b19a5dcc13ef10d009a198f373ee0f2661b526c681e78ff61e0f8"
+    }
+  ],
+  "generation": {
+    "freshness_hint": "a40df6b6a718f54bb6411ed8d3a495acee81ff98f38e2d0d700ea8307ab8848b",
+    "id": "canonical-generation-49fe5d77425869f5",
+    "observed_at": "2000-01-01T00:00:00Z"
+  },
+  "protocol_version": "collector-sdk/v1alpha1",
+  "state": "complete",
+  "statuses": [
+    {
+      "class": "complete",
+      "fact_count": 9
+    }
+  ]
+}
