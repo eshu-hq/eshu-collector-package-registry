@@ -13,12 +13,12 @@
 # github-actions proposes bumps, weekly grouped):
 #   actions/checkout v7.0.1              3d3c42e5aac5ba805825da76410c181273ba90b1
 #   dorny/paths-filter v4                ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d
-#   actions/download-artifact v7         37930b1c2abaa49bbe596cd826c3c89aef350131
-#   github/codeql-action/upload-sarif v4.39.1 9b3254085494b55a0f7c4c2b3d2d52cc712ce370
-#   eshu-hq/.github v3                   84ec542767d3c917279e78f09f7a8b15092ce055
+#   actions/download-artifact v8.0.2     9000827ccba6bdab643e8b6fd33ac0654aef8333
+#   github/codeql-action/upload-sarif v4.39.7 536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+#   eshu-hq/.github v3                   343f038577d14aee2ea588ee4b85827cc0467a9c
 # Go tools (passed as inputs; hash-verified by the toolchain on install):
 #   golangci-lint v2.13.0, govulncheck v1.9.0 (-scan package),
-#   gosec v2.30.0 (this repo's measured 1-triage baseline, see #13),
+#   gosec v2.30.0 (this repo's measured 1-triage baseline),
 #   actionlint v1.7.12 (tarball, sha256-checked upstream).
 name: ci
 
@@ -121,7 +121,7 @@ jobs:
     # No timeout-minutes here: a reusable-call job accepts only name/uses/
     # with/secrets/needs/if/permissions, so the run ceiling lives in the
     # upstream inner-lane timeouts.
-    uses: eshu-hq/.github/.github/workflows/go-collector-ci.yml@84ec542767d3c917279e78f09f7a8b15092ce055 # v3
+    uses: eshu-hq/.github/.github/workflows/go-collector-ci.yml@343f038577d14aee2ea588ee4b85827cc0467a9c # v3
     with:
       module: package-registry
       go-version-file: go.mod
@@ -146,12 +146,14 @@ jobs:
       run-shell: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.shell == 'true' }}
       run-boundary: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true' || needs.changes.outputs.workflows == 'true' || needs.changes.outputs.misc == 'true' }}
       boundary-command: go test -count=1 -run TestImportBoundaryRejectsCoreAndCrossCollectorImports ./internal/collector
+      run-conformance: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true' || needs.changes.outputs.fixtures == 'true' || needs.changes.outputs.workflows == 'true' || needs.changes.outputs.misc == 'true' }}
+      conformance-command: 'go test ./... -run TestProducerFixtureConformance -count=1'
       run-govulncheck: ${{ github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.deps == 'true' }}
       run-gosec: ${{ github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true' || needs.changes.outputs.workflows == 'true' }}
       # Findings fail scheduled runs so the failure()-gated issue job
       # below is reachable; PR runs stay advisory green.
       gosec-fail-on-findings: ${{ github.event_name == 'schedule' }}
-      gosec-version: v2.30.0 # this repo's measured triaged baseline, see #13
+      gosec-version: v2.30.0 # this repo's measured triaged baseline
       golangci-lint-version: v2.13.0 # org lint pin, passed explicitly, never latest
       run-actionlint: ${{ github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.workflows == 'true' }}
 
