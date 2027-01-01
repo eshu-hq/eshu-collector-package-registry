@@ -13,18 +13,32 @@ collector seed --dest /component [--image-ref ghcr.io/eshu-hq/eshu-collector-pac
 
 That writes `/component/collector` (mode `0755`) and `/component/manifest.yaml`.
 `--image-ref REF` (or `COLLECTOR_IMAGE_REF`; the flag wins) stamps the deployed
-digest-pinned reference into the manifest's artifact entry. The repo manifest
-keeps the all-zero placeholder digest permanently (`internal/collector/manifest_test.go`
-enforces it). `scripts/pin-digest.sh <repo:tag>` prints `repo@sha256:...` for a
+digest-pinned reference into the manifest's artifact entry. The committed
+manifest carries a lowercase `@sha256:<64-hex>` GHCR reference (either the
+pre-tag placeholder before release or the post-tag pinned release digest for
+registry publication); deployments may always stamp the exact pulled digest at
+seed time.
+`scripts/pin-digest.sh <repo:tag>` prints `repo@sha256:...` for a
 pushed image without editing files.
 
 Before enabling an activation, record the 9 producer grants from
 [grant.example.json](../../grant.example.json) (component ID
-`dev.eshu.collector.package_registry`), then enable one activation per scope
+`dev.eshu.collector.package-registry`), then enable one activation per scope
 from [config.example.yaml](../../config.example.yaml). If replacing Eshu's
 built-in collector, complete the identity checks in the
 [configuration reference](../reference/configuration.md) first so stored facts
 are not re-keyed.
+
+### Upgrading from 0.3.0
+
+`0.3.1` normalizes the component identity from
+`dev.eshu.collector.package_registry` to `dev.eshu.collector.package-registry`.
+Because producer grants are bound to the exact component ID and version, record
+the nine grants again under `dev.eshu.collector.package-registry` at `0.3.1`
+(see [grant.example.json](../../grant.example.json)), update activation
+`componentId`/`componentVersion` and allowlist entries, and revoke the prior
+`dev.eshu.collector.package_registry` grants. Existing facts stored under the
+old identity are not re-keyed.
 
 ## Operate
 
@@ -118,7 +132,7 @@ make ci   # vet + lint + format + tidy + 500-line cap + build + test + race
 `main`, `latest`, and `sha-<full-sha>` tags) and on `vMAJOR.MINOR.PATCH[-pre]`
 tags pointing at the protected `main` head:
 
-1. Bump `metadata.version` in `internal/collector/manifest.yaml`, merge to
+1. Bump `metadata.version` in `manifest.yaml`, merge to
    `main`, then tag that merge commit `v<version>` (optional `-pre` suffix) and
    push.
 2. The workflow builds `linux/amd64`, pushes to

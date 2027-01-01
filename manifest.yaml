@@ -1,10 +1,10 @@
 apiVersion: eshu.dev/v1alpha1
 kind: ComponentPackage
 metadata:
-  id: dev.eshu.collector.package_registry
+  id: dev.eshu.collector.package-registry
   name: Package registry collector
   publisher: eshu-hq
-  version: 0.3.0
+  version: 0.3.1
 spec:
   # >=0.1.1 rejects core v0.1.0, which strict-decodes the
   # result and fails closed on the additive top-level "cursor" object, while
@@ -74,6 +74,10 @@ spec:
         - 1.0.0
       sourceConfidence:
         - reported
+  consumerContracts:
+    reducer:
+      phases:
+        - package_source_correlation
   telemetry:
     # Live eshu_dp_package_registry_* metrics are exported in
     # Result.Telemetry via eshu-sdk/otel BootstrapCollector. See

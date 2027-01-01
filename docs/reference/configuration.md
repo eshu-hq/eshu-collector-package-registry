@@ -1,6 +1,6 @@
 # Configuration reference: package registry collector
 
-Start from the copyable [example config](../../config.example.yaml); component identity lives in the [manifest](../../internal/collector/manifest.yaml). For the facts these settings produce, see [facts](facts.md).
+Start from the copyable [example config](../../config.example.yaml); component identity lives in the [manifest](../../manifest.yaml). For the facts these settings produce, see [facts](facts.md).
 
 `config.example.yaml` is an activation config you can copy. The
 `config` map holds `targets` (one entry per feed), an optional
