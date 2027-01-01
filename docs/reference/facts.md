@@ -1,6 +1,6 @@
 # Facts reference: package registry collector
 
-This table mirrors [manifest.yaml](../../internal/collector/manifest.yaml). The manifest
+This table mirrors [manifest.yaml](../../manifest.yaml). The manifest
 is the source of truth, so if you change one you need to update the
 other in the same change.
 
@@ -16,8 +16,8 @@ other in the same change.
 | `package_registry.repository_hosting` | `1.0.0` | `reported` | repository hosting details from catalog discovery or a generic document |
 | `package_registry.warning` | `1.0.0` | `reported` | something the read had to skip, truncate, or report |
 
-The component is `dev.eshu.collector.package_registry`, version
-`0.3.0`, collector kind `package_registry`. It declares Eshu core
+The component is `dev.eshu.collector.package-registry`, version
+`0.3.1`, collector kind `package_registry`. It declares Eshu core
 `>=0.1.1 <0.2.0` and speaks `collector-sdk/v1alpha1` over the process
 adapter.
 

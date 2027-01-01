@@ -32,7 +32,7 @@ func (s stubProvider) FetchMetadata(_ context.Context, target FetchTarget) (Meta
 
 func testClaim(scopeID string) sdk.Claim {
 	return sdk.Claim{
-		ComponentID: "dev.eshu.collector.package_registry", InstanceID: "package-registry-qa",
+		ComponentID: ComponentID, InstanceID: "package-registry-qa",
 		CollectorKind: CollectorKind, SourceSystem: "package_registry",
 		Scope:       sdk.Scope{ID: scopeID, Kind: "package_registry"},
 		SourceRunID: "run-1", GenerationID: "generation-1",

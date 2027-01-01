@@ -10,7 +10,7 @@ Any `CollectTelemetry` error is likewise logged via `rt.Logger.Warn` (`collector
 
 ## Metrics (`eshu_dp_package_registry_*`)
 
-All collector metrics share the manifest-declared prefix `eshu_dp_package_registry_` (`internal/collector/manifest.yaml` `spec.telemetry.metricsPrefix`, mirrored by `collector.MetricsPrefix`).
+All collector metrics share the manifest-declared prefix `eshu_dp_package_registry_` (`manifest.yaml` `spec.telemetry.metricsPrefix`, mirrored by `collector.MetricsPrefix`).
 
 | Metric name | Type | Unit | Labels | Description |
 | --- | --- | --- | --- | --- |

@@ -25,8 +25,8 @@ kind is at schema `1.0.0` with confidence `reported`, meaning the
 registry said so and Eshu hasn't checked the package bytes itself.
 
 
-The component is `dev.eshu.collector.package_registry`, version
-`0.3.0`, collector kind `package_registry`. It declares Eshu core
+The component is `dev.eshu.collector.package-registry`, version
+`0.3.1`, collector kind `package_registry`. It declares Eshu core
 `>=0.1.1 <0.2.0` and speaks `collector-sdk/v1alpha1` over the process
 adapter.
 

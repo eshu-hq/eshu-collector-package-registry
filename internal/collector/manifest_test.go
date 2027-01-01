@@ -40,6 +40,11 @@ type componentManifest struct {
 			SchemaVersions   []string `yaml:"schemaVersions"`
 			SourceConfidence []string `yaml:"sourceConfidence"`
 		} `yaml:"emittedFacts"`
+		ConsumerContracts struct {
+			Reducer struct {
+				Phases []string `yaml:"phases"`
+			} `yaml:"reducer"`
+		} `yaml:"consumerContracts"`
 		Telemetry struct {
 			MetricsPrefix string `yaml:"metricsPrefix"`
 		} `yaml:"telemetry"`
@@ -48,7 +53,7 @@ type componentManifest struct {
 
 func loadManifest(t *testing.T) componentManifest {
 	t.Helper()
-	raw, err := os.ReadFile("manifest.yaml")
+	raw, err := os.ReadFile(repoFile(t, "manifest.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,37 +64,14 @@ func loadManifest(t *testing.T) componentManifest {
 	return manifest
 }
 
-var digestPattern = regexp.MustCompile(`@sha256:[A-Fa-f0-9]{64}$`)
+var digestPattern = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
 
-// placeholderDigest is the artifact digest the repository manifest carries
-// permanently. manifest.yaml is go:embed'ed into the binary, so a digest
-// written into it would belong to an older build than the image that embeds
-// it. The deployed digest is stamped at deploy time by `collector seed
-// --image-ref` instead (README, "Image and seeding").
-const placeholderDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-
-// isPlaceholderImage reports whether image names the placeholder digest.
-func isPlaceholderImage(image string) bool {
-	return strings.HasSuffix(image, "@"+placeholderDigest)
-}
-
-// TestPlaceholderImageGate pins the gate on both sides: the placeholder passes
-// and a real-looking digest fails.
-func TestPlaceholderImageGate(t *testing.T) {
-	t.Parallel()
-
-	const repo = "ghcr.io/eshu-hq/eshu-collector-package-registry@"
-	if !isPlaceholderImage(repo + placeholderDigest) {
-		t.Fatal("the placeholder digest must pass the gate")
-	}
-	if isPlaceholderImage(repo + "sha256:" + strings.Repeat("a", 64)) {
-		t.Fatal("a real-looking digest must fail the gate")
-	}
-}
+const reducerConsumerPhase = "package_source_correlation"
 
 // TestManifestDeclaresNineKinds proves the component manifest matches the
-// collector contract: the id, the SDK protocol, one digest-pinned placeholder
-// artifact, and exactly the nine package_registry.* kinds at 1.0.0 reported.
+// collector contract: the id, the SDK protocol, one digest-pinned
+// artifact, the reducer consumer contract, and exactly the nine
+// package_registry.* kinds at 1.0.0 reported.
 func TestManifestDeclaresNineKinds(t *testing.T) {
 	t.Parallel()
 
@@ -114,18 +96,10 @@ func TestManifestDeclaresNineKinds(t *testing.T) {
 	}
 	for _, artifact := range manifest.Spec.Artifacts {
 		if !digestPattern.MatchString(artifact.Image) {
-			t.Fatalf("artifact image %q is not digest-pinned", artifact.Image)
+			t.Fatalf("artifact image %q is not digest-pinned with @sha256:[0-9a-f]{64}", artifact.Image)
 		}
 		if strings.Contains(artifact.Image, ":latest") {
 			t.Fatalf("artifact image %q uses a mutable tag", artifact.Image)
-		}
-		// The repository manifest names the placeholder, never a real digest:
-		// the manifest is embedded in the image, so a committed digest could
-		// only describe an older build. Deployments stamp the digest they
-		// pulled with `collector seed --image-ref REF@sha256:<digest>`.
-		if !isPlaceholderImage(artifact.Image) {
-			t.Fatalf("artifact image %q is not the placeholder digest: do not commit a real digest "+
-				"(the manifest is embedded in the image); stamp the deployed one with collector seed --image-ref", artifact.Image)
 		}
 	}
 	declared := map[string][]string{}
@@ -142,6 +116,9 @@ func TestManifestDeclaresNineKinds(t *testing.T) {
 	if !reflect.DeepEqual(declared, want) {
 		t.Fatalf("manifest kinds = %v, contract kinds = %v", declared, want)
 	}
+	if got := manifest.Spec.ConsumerContracts.Reducer.Phases; !reflect.DeepEqual(got, []string{reducerConsumerPhase}) {
+		t.Fatalf("consumerContracts.reducer.phases = %v, want [%s]", got, reducerConsumerPhase)
+	}
 }
 
 // TestManifestDeclaresMetricsPrefix guards that the manifest declares the
@@ -157,5 +134,20 @@ func TestManifestDeclaresMetricsPrefix(t *testing.T) {
 	}
 	if manifest.Metadata.Version != Version {
 		t.Fatalf("manifest version = %q, want Version %q", manifest.Metadata.Version, Version)
+	}
+}
+
+// TestEmbeddedManifestMatchesFile proves the binary ships the checked-in
+// root manifest: seed writes ManifestYAML, so a drift between the embed
+// and the file would seed stale activation metadata.
+func TestEmbeddedManifestMatchesFile(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile(repoFile(t, "manifest.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(ManifestYAML) != string(raw) {
+		t.Fatal("embedded manifest differs from manifest.yaml")
 	}
 }

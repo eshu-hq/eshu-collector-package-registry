@@ -43,7 +43,7 @@ func TestReleaseVersionStepComparesTagWithManifest(t *testing.T) {
 		t.Fatalf("bash is required: %v", err)
 	}
 	manifest := func(version string) string {
-		return "apiVersion: eshu.dev/v1alpha1\nmetadata:\n  id: dev.eshu.collector.package_registry\n  version: " + version + "\nspec:\n  version: 9.9.9\n"
+		return "apiVersion: eshu.dev/v1alpha1\nmetadata:\n  id: dev.eshu.collector.package-registry\n  version: " + version + "\nspec:\n  version: 9.9.9\n"
 	}
 	for name, tc := range map[string]struct {
 		manifest string
@@ -71,11 +71,7 @@ func TestReleaseVersionStepComparesTagWithManifest(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			manifestDir := filepath.Join(dir, "internal", "collector")
-			if err := os.MkdirAll(manifestDir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(manifestDir, "manifest.yaml"), []byte(tc.manifest), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "manifest.yaml"), []byte(tc.manifest), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			cmd := exec.Command(bash, "-e", "-c", versionStepRun(t))
@@ -98,7 +94,7 @@ func TestReleaseVersionStepAcceptsTheCheckedInManifest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bash is required: %v", err)
 	}
-	raw, err := os.ReadFile("manifest.yaml")
+	raw, err := os.ReadFile(repoFile(t, "manifest.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

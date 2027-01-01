@@ -10,7 +10,7 @@ import (
 const (
 	// ComponentID is the manifest identity of this collector. Keep it in sync
 	// with metadata.id in manifest.yaml.
-	ComponentID = "dev.eshu.collector.package_registry"
+	ComponentID = "dev.eshu.collector.package-registry"
 	// CollectorKind is the durable collector family name for package-registry
 	// facts.
 	CollectorKind = "package_registry"
@@ -23,7 +23,7 @@ const (
 	// Version is the component version. Keep it in sync with
 	// metadata.version in manifest.yaml; BootstrapCollector reports it as
 	// the OTEL service.version.
-	Version = "0.3.0"
+	Version = "0.3.1"
 )
 
 // Core package-registry fact kinds. They are core-owned: the host requires a

@@ -14,7 +14,7 @@ import (
 
 func validRequestClaim() sdk.Claim {
 	return sdk.Claim{
-		ComponentID: "dev.eshu.collector.package_registry", InstanceID: "package-registry-qa",
+		ComponentID: ComponentID, InstanceID: "package-registry-qa",
 		CollectorKind: CollectorKind, SourceSystem: "package_registry",
 		Scope:       sdk.Scope{ID: "npm://registry.npmjs.org/left-pad", Kind: "package_registry"},
 		SourceRunID: "run-1", GenerationID: "generation-1",

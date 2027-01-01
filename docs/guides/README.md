@@ -14,13 +14,13 @@ collector seed --dest /component [--image-ref ghcr.io/eshu-hq/eshu-collector-pac
 That writes `/component/collector` (mode `0755`) and `/component/manifest.yaml`.
 `--image-ref REF` (or `COLLECTOR_IMAGE_REF`; the flag wins) stamps the deployed
 digest-pinned reference into the manifest's artifact entry. The repo manifest
-keeps the all-zero placeholder digest permanently (`internal/collector/manifest_test.go`
-enforces it). `scripts/pin-digest.sh <repo:tag>` prints `repo@sha256:...` for a
+keeps the all-zero placeholder digest permanently.
+`scripts/pin-digest.sh <repo:tag>` prints `repo@sha256:...` for a
 pushed image without editing files.
 
 Before enabling an activation, record the 9 producer grants from
 [grant.example.json](../../grant.example.json) (component ID
-`dev.eshu.collector.package_registry`), then enable one activation per scope
+`dev.eshu.collector.package-registry`), then enable one activation per scope
 from [config.example.yaml](../../config.example.yaml). If replacing Eshu's
 built-in collector, complete the identity checks in the
 [configuration reference](../reference/configuration.md) first so stored facts
@@ -118,7 +118,7 @@ make ci   # vet + lint + format + tidy + 500-line cap + build + test + race
 `main`, `latest`, and `sha-<full-sha>` tags) and on `vMAJOR.MINOR.PATCH[-pre]`
 tags pointing at the protected `main` head:
 
-1. Bump `metadata.version` in `internal/collector/manifest.yaml`, merge to
+1. Bump `metadata.version` in `manifest.yaml`, merge to
    `main`, then tag that merge commit `v<version>` (optional `-pre` suffix) and
    push.
 2. The workflow builds `linux/amd64`, pushes to
