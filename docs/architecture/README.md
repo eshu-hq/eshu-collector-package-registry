@@ -44,9 +44,11 @@ adapter.
   cursor updates, encoding results, and logging closed stderr cursor
   decisions.
 - `manifest.yaml` is embedded into the binary and declares identity,
-  the fact list, and the core range. It keeps an all-zero placeholder
-  image digest on purpose; the deployed digest is stamped at seed
-  time (see [seed and enable](../guides/README.md#seed-and-enable)).
+  the fact list, and the core range. It carries a lowercase
+  `@sha256:<64-hex>` GHCR reference (pinned to the published release
+  digest after tagging, with deploy-time overrides via
+  `collector seed --image-ref`; see
+  [seed and enable](../guides/README.md#seed-and-enable)).
 - Boundary tests fail the build if this repo ever imports Eshu core
   internals or another collector.
 
