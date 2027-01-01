@@ -18,7 +18,7 @@ spec:
     adapter: process
   artifacts:
     - platform: linux/amd64
-      image: ghcr.io/eshu-hq/eshu-collector-package-registry@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      image: ghcr.io/eshu-hq/eshu-collector-package-registry@sha256:9e0d2652e721736f19f55d6f977f73e613be7becc78db110870bc85c9fe4d20a
   emittedFacts:
     - kind: package_registry.package
       payloadSchemaRef: package_registry.package
