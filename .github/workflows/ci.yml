@@ -121,7 +121,7 @@ jobs:
     # No timeout-minutes here: a reusable-call job accepts only name/uses/
     # with/secrets/needs/if/permissions, so the run ceiling lives in the
     # upstream inner-lane timeouts.
-    uses: eshu-hq/.github/.github/workflows/go-collector-ci.yml@343f038577d14aee2ea588ee4b85827cc0467a9c # v3
+    uses: eshu-hq/.github/.github/workflows/go-collector-ci.yml@a386ee132ef64a8ee2f46f2043c5886237ee68d8 # v3
     with:
       module: package-registry
       go-version-file: go.mod
